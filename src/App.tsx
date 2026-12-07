@@ -1,9 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LangCode, MainTabId } from './types/app';
 import { dictionary, getDictionary } from './data/dictionary';
-import { getDebriefGuideHtml } from './data/debriefGuide';
-import { HtmlBlock } from './components/HtmlBlock';
-import { DatabaseBridgePanel } from './components/DatabaseBridgePanel';
 import { InfoTabsSection } from './components/InfoTabsSection';
 import { QrCodesModal } from './components/QrCodesModal';
 import { AppHeader, type HeaderQuickAction } from './components/AppHeader';
@@ -22,12 +19,48 @@ import {
   ManageAccountModal,
   type AccountUser,
 } from './components/ManageAccountModal';
-import {
-  RtsGamesModal,
-  NotificationsModal,
-} from './components/RtsGamesModal';
+import { RtsGamesModal } from './components/RtsGamesModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { VsaTabSection } from './components/VsaTabSection';
+
+// src/hooks/useSkitteringRoach.ts
+export function triggerSkitteringRoach() {
+  const bug = document.createElement('div');
+  bug.innerText = '🪳';
+  bug.style.position = 'fixed';
+  bug.style.top = `${15 + Math.floor(Math.random() * 35)}%`;
+  bug.style.left = '8%';
+  bug.style.fontSize = '24px';
+  bug.style.zIndex = '9999';
+  bug.style.transition = 'all 1.5s linear';
+  bug.style.transform = 'rotate(45deg)';
+  bug.style.pointerEvents = 'none';
+
+  document.body.appendChild(bug);
+
+  setTimeout(() => {
+    bug.style.top = `${55 + Math.floor(Math.random() * 30)}%`;
+    bug.style.left = '88%';
+    bug.style.opacity = '0';
+  }, 50);
+
+  setTimeout(() => {
+    bug.remove();
+  }, 1600);
+}
+
+export function useSkitteringRoach(enabled = true) {
+  useEffect(() => {
+    if (!enabled) return;
+    const interval = setInterval(() => {
+      if (Math.random() < 0.25) {
+        triggerSkitteringRoach();
+      }
+    }, 45000);
+
+    return () => clearInterval(interval);
+  }, [enabled]);
+}
 
 const DOUBLE_RAINBOW_URL =
   'https://res.cloudinary.com/melthesql/image/upload/double_rainbow.jpg';
@@ -53,8 +86,66 @@ const UNSPLASH_ACCESS_KEY =
   import.meta.env.VITE_UNSPLASH_ACCESS_KEY ||
   'iKse-g6Djb3hGvE6QHEOz0NK4GvJkG0DHFurl6gCDzs';
 
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const ADMIN_EMPLOYEE_IDS = ['xmelinqu'];
+const TRUSTED_PA_FIRST_NAMES = ['talha', 'ashif', 'richard'];
+
 type ProfileThemeKey = 'neon' | 'purple' | 'emerald' | 'amber';
 type DisplayNameMode = 'firstName' | 'username';
+
+interface ThemePalette {
+  isLight: boolean;
+  appBg: string;
+  surfaceBg: string;
+  elevatedBg: string;
+  steelBg: string;
+  inputBg: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  borderSubtle: string;
+  borderStark: string;
+  accentAmber: string;
+  accentBadgeBlue: string;
+  badgeTextOnBlue: string;
+}
+
+function getThemePalette(isLight: boolean): ThemePalette {
+  if (isLight) {
+    return {
+      isLight: true,
+      appBg: '#e8dfc8',
+      surfaceBg: '#f6f1e5',
+      elevatedBg: '#efe9da',
+      steelBg: '#ddd6c7',
+      inputBg: '#fcfaf5',
+      textPrimary: '#111317',
+      textSecondary: '#1f242d',
+      textMuted: '#4b5563',
+      borderSubtle: '#b8b0a0',
+      borderStark: '#111317',
+      accentAmber: '#eab308',
+      accentBadgeBlue: '#60a5fa',
+      badgeTextOnBlue: '#111317',
+    };
+  }
+  return {
+    isLight: false,
+    appBg: '#050608',
+    surfaceBg: '#0b0d12',
+    elevatedBg: '#141418',
+    steelBg: '#18181b',
+    inputBg: '#0b0d12',
+    textPrimary: '#f8fafc',
+    textSecondary: '#cbd5e1',
+    textMuted: '#94a3b8',
+    borderSubtle: '#262b36',
+    borderStark: '#334155',
+    accentAmber: '#eab308',
+    accentBadgeBlue: '#38bdf8',
+    badgeTextOnBlue: '#050608',
+  };
+}
 
 const PROFILE_THEMES: Record<
   ProfileThemeKey,
@@ -594,7 +685,10 @@ function MultiSelectDropdown({
   );
 }
 
-function mapToKeys(rawStr: string | null, revMap: Record<string, string>): string[] {
+function mapToKeys(
+  rawStr: string | null,
+  revMap: Record<string, string>
+): string[] {
   const items = String(rawStr || '')
     .split(',')
     .map((s) => s.trim())
@@ -685,6 +779,68 @@ interface StoredSession {
   expiresAt: number;
 }
 
+interface NotificationRow {
+  notification_id: number;
+  type: string;
+  title: string;
+  body: string;
+  reference_type?: string | null;
+  reference_id?: number | string | null;
+  actor_employee_id?: string | null;
+  created_at: string;
+  actor_name: string;
+  is_unread: number | boolean;
+}
+
+interface DbChatMessageRow {
+  id: number;
+  sender_id: string;
+  sender_name: string;
+  avatar_url: string;
+  receiver_id?: string;
+  message: string;
+  msg_time: string;
+}
+
+interface RosterEmployeeOption {
+  EmployeeID: string;
+  Name: string;
+  Role?: string;
+}
+
+function isAllowedDmRecipient(
+  emp: RosterEmployeeOption,
+  trustedPaIds: string[]
+): boolean {
+  const empId = String(emp.EmployeeID || '')
+    .trim()
+    .toLowerCase();
+  const name = String(emp.Name || '')
+    .trim()
+    .toLowerCase();
+  const role = String(emp.Role || '')
+    .trim()
+    .toLowerCase();
+
+  const isTrustedPa =
+    trustedPaIds.includes(empId) ||
+    TRUSTED_PA_FIRST_NAMES.some(
+      (firstName) =>
+        name === firstName ||
+        name.startsWith(`${firstName} `) ||
+        empId === firstName
+    );
+
+  const isT1 =
+    role === 't1' ||
+    role.includes('tier 1') ||
+    role.includes('tier-1') ||
+    role === 'associate' ||
+    /\bt1\b/.test(role);
+
+  return isT1 || isTrustedPa;
+}
+
 const QUICK_SEARCH_BUTTONS: {
   id: string;
   label: string;
@@ -697,6 +853,99 @@ const QUICK_SEARCH_BUTTONS: {
   { id: 'leaders', label: 'Our Fearless Leaders', icon: '🤠', searchQuery: 'OUR_LEADERS' },
   { id: 'grounded', label: 'Grounded / Deactivated Vans', icon: '🚐', searchQuery: 'BENCH_VANS' },
 ];
+
+const RANDOM_DB_QUERIES: { key: string; label: string; sql: string }[] = [
+  {
+    key: 'vehicles',
+    label: 'Vehicles',
+    sql: 'SELECT VIN, VanNumber, DSP, Make, Model, Year, Status FROM Vehicles ORDER BY RAND() LIMIT 8;',
+  },
+  {
+    key: 'acronyms',
+    label: 'Acronyms',
+    sql: 'SELECT Term, FullName, Definition FROM Acronyms ORDER BY RAND() LIMIT 8;',
+  },
+  {
+    key: 'nodes',
+    label: 'Nodes',
+    sql: 'SELECT Site, Type, Location, Area, StationManager FROM Nodes ORDER BY RAND() LIMIT 8;',
+  },
+  {
+    key: 'dsp',
+    label: 'DSP',
+    sql: 'SELECT ID, Name, USDOT, Site, Manager FROM DSP ORDER BY RAND() LIMIT 8;',
+  },
+  {
+    key: 'employees',
+    label: 'Employees',
+    sql: 'SELECT EmployeeID, Name, Role, Shift, Schedule FROM Employees ORDER BY RAND() LIMIT 8;',
+  },
+];
+
+const DEBRIEF_SCENARIOS = [
+  {
+    prompt: 'A driver returns with 6 unscanned missort packages and a cracked tote on Cluster C.',
+    options: [
+      { label: 'Scan missorts to RTS/Problem Solve & log tote damage', points: 100, ok: true },
+      { label: 'Toss them in a random rack without scanning', points: 0, ok: false },
+    ],
+    feedback: 'Scanning missorts + logging damaged totes keeps inventory clean and prevents downstream ghosts.',
+  },
+  {
+    prompt: 'A van returns with a grounded defect flag from earlier loadout.',
+    options: [
+      { label: 'Verify grounded status & route to fleet/VSA', points: 100, ok: true },
+      { label: 'Clear the flag so it can roll next cycle', points: 0, ok: false },
+    ],
+    feedback: 'Grounded vehicles stay parked until cleared through proper safety/fleet checks.',
+  },
+  {
+    prompt: 'You spot a leaking/damaged parcel at debrief return.',
+    options: [
+      { label: 'Isolate safely & follow HAZMAT / PS escalation', points: 100, ok: true },
+      { label: 'Bag it quickly and put it on a regular cart', points: 0, ok: false },
+    ],
+    feedback: 'Isolating potential HAZMAT/leaks first protects everyone on the floor.',
+  },
+];
+
+const SAFARI_SPOTTINGS = [
+  { name: 'Wild Cart Train', tag: 'Steel Carts', points: 80 },
+  { name: 'Mystery Oversize #408', tag: 'OV Box', points: 90 },
+  { name: 'Double Rainbow Over Yard', tag: 'DYR7 Sky', points: 150 },
+  { name: 'Unlabeled Jiffy in the Wild', tag: 'Debrief Find', points: 75 },
+];
+
+const GALLERY_ITEMS = [
+  {
+    title: 'Double Rainbow at DYR7',
+    caption: 'Launchpad sky view over Holbrook',
+    url: DOUBLE_RAINBOW_URL,
+  },
+  {
+    title: 'Fleet Van Reference',
+    caption: 'Delivery van visual placeholder',
+    url: PLACEHOLDER_VAN,
+  },
+  {
+    title: 'Team Member Card',
+    caption: 'Associate badge & roster avatar',
+    url: PLACEHOLDER_EMP,
+  },
+];
+
+function formatNotifTimestamp(rawDate: string | null | undefined): string {
+  if (!rawDate) return '';
+  const d = new Date(String(rawDate).replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return String(rawDate);
+  return d.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
 
 function makeNodeSvg(siteCode: string): string {
   const safeSite = encodeURIComponent(siteCode || 'NODE');
@@ -1095,12 +1344,53 @@ function buildQuotes(displayName: string): string[] {
   ];
 }
 
+function getInitialSettings(): AppSettingsState {
+  try {
+    const raw = window.localStorage.getItem('ll_settings');
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppSettingsState>;
+      return {
+        enableTeamChat:
+          typeof parsed.enableTeamChat === 'boolean'
+            ? parsed.enableTeamChat
+            : true,
+        requireFaceId:
+          typeof parsed.requireFaceId === 'boolean'
+            ? parsed.requireFaceId
+            : false,
+        lightMode:
+          typeof parsed.lightMode === 'boolean' ? parsed.lightMode : false,
+        gameSoundEffects:
+          typeof parsed.gameSoundEffects === 'boolean'
+            ? parsed.gameSoundEffects
+            : true,
+        phoneVibration:
+          typeof parsed.phoneVibration === 'boolean'
+            ? parsed.phoneVibration
+            : true,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    enableTeamChat: true,
+    requireFaceId: false,
+    lightMode: false,
+    gameSoundEffects: true,
+    phoneVibration: true,
+  };
+}
+
 function getInitialSessionUser(): AccountUser | null {
   try {
     const sessionRaw = window.localStorage.getItem('launchpad_session');
     if (sessionRaw) {
       const session = JSON.parse(sessionRaw) as StoredSession;
-      if (session?.employeeID && (!session.expiresAt || session.expiresAt > Date.now())) {
+      if (
+        session?.employeeID &&
+        (!session.expiresAt || session.expiresAt > Date.now())
+      ) {
         return {
           employeeId: session.employeeID,
           firstName: session.name || session.employeeID,
@@ -1146,6 +1436,11 @@ export function App() {
     return saved === 'username' ? 'username' : 'firstName';
   });
 
+  const [settings, setSettings] = useState<AppSettingsState>(getInitialSettings);
+
+  // Enable global skittering roach gag across all screens/modals
+  useSkitteringRoach(true);
+
   const [activeTab, setActiveTab] = useState<MainTabId>('directory');
   const [footerTab, setFooterTab] = useState<FooterNavTab>('home');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -1159,7 +1454,65 @@ export function App() {
   const [dbSearchError, setDbSearchError] = useState<string | null>(null);
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
 
-  // Associate Profile modal state (modalViewProfile)
+  // Random DB Query state for Database Modal
+  const [selectedRandomTableKey, setSelectedRandomTableKey] = useState<string>('vehicles');
+  const [randomQueryLabel, setRandomQueryLabel] = useState<string>('Vehicles');
+  const [randomQuerySql, setRandomQuerySql] = useState<string>('');
+  const [randomQueryRows, setRandomQueryRows] = useState<Record<string, unknown>[]>([]);
+  const [randomQueryError, setRandomQueryError] = useState<string | null>(null);
+  const [isRunningRandomQuery, setIsRunningRandomQuery] = useState<boolean>(false);
+  const [isRandomQueryExpanded, setIsRandomQueryExpanded] = useState<boolean>(true);
+
+  // Mini-game states
+  const [debriefStep, setDebriefStep] = useState<number>(0);
+  const [debriefScore, setDebriefScore] = useState<number>(0);
+  const [debriefFeedback, setDebriefFeedback] = useState<string | null>(null);
+
+  const [safariScore, setSafariScore] = useState<number>(0);
+  const [spottedIds, setSpottedIds] = useState<string[]>([]);
+
+  const [swaPalletsSorted, setSwaPalletsSorted] = useState<number>(0);
+  const [swaTargetZone, setSwaTargetZone] = useState<'SWA' | 'MISSORT'>('SWA');
+
+  const [tetrisClears, setTetrisClears] = useState<number>(0);
+  const [tetrisNotes, setTetrisNotes] = useState<string>(
+    'Reminder: Tetris is a noun/game, not a verb for cramming oversize boxes!'
+  );
+
+  // Gallery & RTS Team Chat modals
+  const [isGalleryOpen, setIsGalleryOpen] = useState<boolean>(false);
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [chatTab, setChatTab] = useState<'GROUP' | 'DM'>('GROUP');
+  const [teammates, setTeammates] = useState<RosterEmployeeOption[]>([]);
+  const [activeDMUser, setActiveDMUser] = useState<string>('');
+  const [groupChatFeed, setGroupChatFeed] = useState<DbChatMessageRow[]>([]);
+  const [privateChatFeed, setPrivateChatFeed] = useState<DbChatMessageRow[]>([]);
+  const [chatInput, setChatInput] = useState<string>('');
+  const [showChatFilePicker, setShowChatFilePicker] = useState<boolean>(false);
+  const [chatFile, setChatFile] = useState<File | null>(null);
+  const [isSendingChat, setIsSendingChat] = useState<boolean>(false);
+  const [isTranslatingChat, setIsTranslatingChat] = useState<boolean>(false);
+  const [chatTranslations, setChatTranslations] = useState<
+    Record<string, { text: string; lang: string }>
+  >({});
+  const [currentUserRole, setCurrentUserRole] = useState<string>('');
+  const [trustedPaIds, setTrustedPaIds] = useState<string[]>([]);
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Notifications state
+  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState<boolean>(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [broadcastTitle, setBroadcastTitle] = useState<string>('');
+  const [broadcastBody, setBroadcastBody] = useState<string>('');
+  const [isSendingBroadcast, setIsSendingBroadcast] = useState<boolean>(false);
+  const [isUpdatingNotifications, setIsUpdatingNotifications] = useState<boolean>(false);
+  const [notifTranslations, setNotifTranslations] = useState<
+    Record<number, { title: string; body: string }>
+  >({});
+  const [translatingNotifId, setTranslatingNotifId] = useState<number | null>(null);
+
+  // Associate Profile modal state
   const [associateProfile, setAssociateProfile] =
     useState<AssociateProfileData | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string>('xmelinqu');
@@ -1212,7 +1565,7 @@ export function App() {
   const [otherSkillInput, setOtherSkillInput] = useState<string>('');
   const [bioStoryInput, setBioStoryInput] = useState<string>('');
 
-  // Login / Create Account / Forgot Password / Set New PIN modal state
+  // Login / Create Account / Verify Email / Forgot Password / Set New PIN modal state
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(
     getInitialSessionUser
   );
@@ -1241,6 +1594,17 @@ export function App() {
   const [regUsername, setRegUsername] = useState<string>('');
   const [isRegistering, setIsRegistering] = useState<boolean>(false);
 
+  // Email verification modal state
+  const [isVerifyEmailOpen, setIsVerifyEmailOpen] = useState<boolean>(false);
+  const [generatedCodeState, setGeneratedCodeState] = useState<string>('');
+  const [pendingVerifyEmpId, setPendingVerifyEmpId] = useState<string>('');
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string>('');
+  const [pendingVerifyName, setPendingVerifyName] = useState<string>('');
+  const [pendingVerifyUsername, setPendingVerifyUsername] = useState<string>('');
+  const [verificationCodeInput, setVerificationCodeInput] = useState<string>('');
+  const [isVerifyingEmail, setIsVerifyingEmail] = useState<boolean>(false);
+  const [isResendingCode, setIsResendingCode] = useState<boolean>(false);
+
   // Forgot Password & Set New PIN modal state
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] =
     useState<boolean>(false);
@@ -1255,18 +1619,11 @@ export function App() {
   const [confirmNewPinInput, setConfirmNewPinInput] = useState<string>('');
   const [isSavingNewPin, setIsSavingNewPin] = useState<boolean>(false);
 
-  const [settings, setSettings] = useState<AppSettingsState>({
-    enableTeamChat: true,
-    requireFaceId: false,
-    lightMode: false,
-    gameSoundEffects: true,
-    phoneVibration: true,
-  });
-
   // Modals
   const [isNavMenuOpen, setIsNavMenuOpen] = useState<boolean>(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [isManageAccountOpen, setIsManageAccountOpen] = useState<boolean>(false);
+  const [isManageAccountOpen, setIsManageAccountOpen] =
+    useState<boolean>(false);
   const [isRtsGamesOpen, setIsRtsGamesOpen] = useState<boolean>(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
@@ -1276,12 +1633,50 @@ export function App() {
   const [dbStats] = useState<DbPreviewStats>({});
   const [proxyOperational, setProxyOperational] = useState<boolean>(true);
 
-  const showToast = (
-    type: 'success' | 'warning' | 'error',
-    text: string
-  ) => {
-    setToastMessage({ type, text });
-  };
+  const palette = useMemo(
+    () => getThemePalette(Boolean(settings.lightMode)),
+    [settings.lightMode]
+  );
+
+  const activeActorId = useMemo(
+    () =>
+      String(currentUser?.employeeId || '')
+        .trim()
+        .toLowerCase(),
+    [currentUser?.employeeId]
+  );
+
+  const isAdminUser = useMemo(
+    () => ADMIN_EMPLOYEE_IDS.includes(activeActorId),
+    [activeActorId]
+  );
+
+  // Only logged-in T1 employees and the 3 trusted PAs (matched by exact EmployeeID from Employees)
+  const hasChatAccess = useMemo(() => {
+    if (!activeActorId) return false;
+    const isTrustedPa = trustedPaIds.includes(activeActorId);
+    const normalizedRole = currentUserRole.trim().toUpperCase();
+    const isT1 =
+      normalizedRole === 'T1' ||
+      normalizedRole.includes('TIER 1') ||
+      normalizedRole === 'ASSOCIATE';
+    return isT1 || isTrustedPa;
+  }, [activeActorId, currentUserRole, trustedPaIds]);
+
+  const unreadNotifCount = useMemo(
+    () =>
+      notifications.filter(
+        (n) => n.is_unread === 1 || n.is_unread === true
+      ).length,
+    [notifications]
+  );
+
+  const showToast = useCallback(
+    (type: 'success' | 'warning' | 'error', text: string) => {
+      setToastMessage({ type, text });
+    },
+    []
+  );
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -1300,12 +1695,83 @@ export function App() {
     window.localStorage.setItem('ll_display_name_mode', displayNameMode);
   }, [displayNameMode]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-theme',
+      settings.lightMode ? 'light' : 'dark'
+    );
+  }, [settings.lightMode]);
+
+  // Hide only orphaned floating elements outside <footer> while keeping footer controls intact
+  useEffect(() => {
+    const pruneStrayCornerControls = () => {
+      const candidates = Array.from(
+        document.querySelectorAll('body > div:not(#root)')
+      );
+      for (const el of candidates) {
+        if (el.closest('footer')) continue;
+        const style = window.getComputedStyle(el);
+        if (style.position !== 'fixed') continue;
+        const rect = el.getBoundingClientRect();
+        const isBottomLeft =
+          rect.bottom >= window.innerHeight - 90 && rect.left < 240;
+        const text = (el.textContent || '').trim();
+        if (
+          isBottomLeft &&
+          (text === 'Download the App' ||
+            text === 'Attributions & Licenses' ||
+            (rect.width <= 72 && rect.height <= 72))
+        ) {
+          (el as HTMLElement).style.display = 'none';
+        }
+      }
+    };
+
+    pruneStrayCornerControls();
+    const observer = new MutationObserver(pruneStrayCornerControls);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.employeeId) return;
+    const bumpSession = () => {
+      try {
+        const raw = window.localStorage.getItem('launchpad_session');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as StoredSession;
+        if (parsed?.employeeID) {
+          parsed.expiresAt = Date.now() + SESSION_TTL_MS;
+          window.localStorage.setItem('launchpad_session', JSON.stringify(parsed));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener('pointerdown', bumpSession, { passive: true });
+    window.addEventListener('keydown', bumpSession, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', bumpSession);
+      window.removeEventListener('keydown', bumpSession);
+    };
+  }, [currentUser?.employeeId]);
+
   const activeHeaderName = useMemo(() => {
     if (!currentUser) return null;
     if (displayNameMode === 'username') {
-      return currentUser.username || currentUser.firstName || currentUser.employeeId || null;
+      return (
+        currentUser.username ||
+        currentUser.firstName ||
+        currentUser.employeeId ||
+        null
+      );
     }
-    return currentUser.firstName || currentUser.username || currentUser.employeeId || null;
+    return (
+      currentUser.firstName ||
+      currentUser.username ||
+      currentUser.employeeId ||
+      null
+    );
   }, [currentUser, displayNameMode]);
 
   const displayName = useMemo(() => {
@@ -1322,18 +1788,18 @@ export function App() {
 
   const t = dictionary[lang] || dictionary.en;
   const dictExtra = getDictionary(lang) as unknown as Record<string, string>;
-  const debrief = getDebriefGuideHtml(lang);
   const trimmedQuery = searchTerm.trim();
 
   const openFeedbackMailto = (contextLabel?: string) => {
-    const actor = currentUser?.employeeId || currentUser?.username || 'Guest';
+    const actor =
+      currentUser?.employeeId || currentUser?.username || 'Guest';
     const subject = encodeURIComponent(
       `RTS App Feedback (${actor})${contextLabel ? ` - ${contextLabel}` : ''}`
     );
     window.open(`mailto:${FEEDBACK_EMAIL}?subject=${subject}`, '_blank');
   };
 
-  const runSqlStatement = async (statement: string) => {
+  const runSqlStatement = useCallback(async (statement: string) => {
     const res = await fetch(PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1347,8 +1813,776 @@ export function App() {
       ? data
       : Array.isArray(data?.rows)
         ? data.rows
-        : [];
+        : Array.isArray(data?.data)
+          ? data.data
+          : [];
+  }, []);
+
+  // Resolve exact EmployeeIDs for Talha, Ashif, and Richard + current user's Role from Employees
+  useEffect(() => {
+    let active = true;
+    const loadRosterAccess = async () => {
+      try {
+        const paSql = `
+          SELECT LOWER(TRIM(EmployeeID)) AS emp_id
+          FROM Employees
+          WHERE TRIM(COALESCE(EmployeeID, '')) != ''
+            AND (
+              LOWER(TRIM(Name)) LIKE 'talha%'
+              OR LOWER(TRIM(Name)) LIKE 'ashif%'
+              OR LOWER(TRIM(Name)) LIKE 'richard%'
+              OR LOWER(TRIM(EmployeeID)) IN (${TRUSTED_PA_FIRST_NAMES.map((n) => `'${n}'`).join(', ')})
+            );
+        `;
+        const paRows = (await runSqlStatement(paSql)) as Record<string, unknown>[];
+        if (active) {
+          const ids = paRows
+            .map((r) => String(r.emp_id || '').trim().toLowerCase())
+            .filter(Boolean);
+          setTrustedPaIds(Array.from(new Set(ids)));
+        }
+
+        if (activeActorId) {
+          const safeActor = activeActorId.replace(/'/g, "''");
+          const roleSql = `
+            SELECT Role
+            FROM Employees
+            WHERE LOWER(TRIM(EmployeeID)) = '${safeActor}'
+            LIMIT 1;
+          `;
+          const roleRows = (await runSqlStatement(roleSql)) as Record<string, unknown>[];
+          if (active) {
+            setCurrentUserRole(String(roleRows[0]?.Role || ''));
+          }
+        } else if (active) {
+          setCurrentUserRole('');
+        }
+      } catch (err) {
+        console.warn('Roster role/PA lookup skipped/failed:', err);
+      }
+    };
+    void loadRosterAccess();
+    return () => {
+      active = false;
+    };
+  }, [activeActorId, runSqlStatement]);
+
+  const fetchTeammatesRoster = useCallback(async () => {
+    try {
+      const rows = (await runSqlStatement(`
+        SELECT EmployeeID, Name, Role
+        FROM Employees
+        WHERE TRIM(COALESCE(EmployeeID, '')) != ''
+          AND (
+            UPPER(TRIM(COALESCE(Role, ''))) IN ('T1', 'TIER 1', 'TIER-1', 'ASSOCIATE')
+            OR LOWER(TRIM(COALESCE(Role, ''))) LIKE '%t1%'
+            OR LOWER(TRIM(COALESCE(Name, ''))) LIKE 'talha%'
+            OR LOWER(TRIM(COALESCE(Name, ''))) LIKE 'ashif%'
+            OR LOWER(TRIM(COALESCE(Name, ''))) LIKE 'richard%'
+            OR LOWER(TRIM(COALESCE(EmployeeID, ''))) IN ('talha', 'ashif', 'richard')
+          )
+        ORDER BY Name ASC;
+      `)) as RosterEmployeeOption[];
+      setTeammates(
+        rows.filter((emp) => isAllowedDmRecipient(emp, trustedPaIds))
+      );
+    } catch (err) {
+      console.error('Failed to load teammates roster:', err);
+    }
+  }, [runSqlStatement, trustedPaIds]);
+
+  const fetchGroupMessagesList = useCallback(async () => {
+    try {
+      const rows = (await runSqlStatement(`
+        SELECT
+          g.id,
+          g.sender_id,
+          COALESCE(NULLIF(TRIM(u.preferred_name), ''), NULLIF(TRIM(e.Name), ''), NULLIF(TRIM(g.sender_name), ''), g.sender_id) AS sender_name,
+          COALESCE(NULLIF(TRIM(u.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS avatar_url,
+          g.message,
+          DATE_FORMAT(CONVERT_TZ(g.created_at, '+00:00', '-05:00'), '%h:%i %p') AS msg_time
+        FROM group_messages g
+        LEFT JOIN Employees e ON CONVERT(LOWER(TRIM(g.sender_id)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
+        LEFT JOIN user_profiles u ON CONVERT(LOWER(TRIM(g.sender_id)) USING utf8mb4) = CONVERT(LOWER(TRIM(u.employee_id)) USING utf8mb4)
+        WHERE TRIM(COALESCE(g.message, '')) != ''
+        ORDER BY g.id ASC
+        LIMIT 50;
+      `)) as DbChatMessageRow[];
+      setGroupChatFeed(rows);
+      return rows;
+    } catch (err) {
+      console.error('Failed to load group messages:', err);
+      return [];
+    }
+  }, [runSqlStatement]);
+
+  const fetchPrivateMessagesList = useCallback(
+    async (targetDmId?: string) => {
+      const me = activeActorId.replace(/'/g, "''");
+      const them = String(targetDmId || activeDMUser || '')
+        .trim()
+        .toLowerCase()
+        .replace(/'/g, "''");
+
+      if (!me || !them) {
+        const emptyRows = (await runSqlStatement(
+          'SELECT id, sender_id, \'\' AS sender_name, \'\' AS avatar_url, receiver_id, message, \'\' AS msg_time FROM private_messages WHERE 1=0;'
+        )) as DbChatMessageRow[];
+        setPrivateChatFeed(emptyRows);
+        return emptyRows;
+      }
+
+      try {
+        const rows = (await runSqlStatement(`
+          SELECT
+            m.id,
+            m.sender_id,
+            COALESCE(NULLIF(TRIM(u.preferred_name), ''), NULLIF(TRIM(e.Name), ''), NULLIF(TRIM(a.Name), ''), m.sender_id) AS sender_name,
+            COALESCE(NULLIF(TRIM(u.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS avatar_url,
+            m.receiver_id,
+            m.message,
+            DATE_FORMAT(CONVERT_TZ(m.created_at, '+00:00', '-05:00'), '%h:%i %p') AS msg_time
+          FROM private_messages m
+          LEFT JOIN Employees e ON CONVERT(LOWER(TRIM(m.sender_id)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
+          LEFT JOIN app_users a ON CONVERT(LOWER(TRIM(m.sender_id)) USING utf8mb4) = CONVERT(LOWER(TRIM(a.EmployeeID)) USING utf8mb4)
+          LEFT JOIN user_profiles u ON CONVERT(LOWER(TRIM(m.sender_id)) USING utf8mb4) = CONVERT(LOWER(TRIM(u.employee_id)) USING utf8mb4)
+          WHERE (LOWER(TRIM(m.sender_id)) = '${me}' AND LOWER(TRIM(m.receiver_id)) = '${them}')
+             OR (LOWER(TRIM(m.sender_id)) = '${them}' AND LOWER(TRIM(m.receiver_id)) = '${me}')
+          ORDER BY m.id ASC
+          LIMIT 50;
+        `)) as DbChatMessageRow[];
+        setPrivateChatFeed(rows);
+        return rows;
+      } catch (err) {
+        console.error('Failed to load private messages:', err);
+        return [];
+      }
+    },
+    [activeActorId, activeDMUser, runSqlStatement]
+  );
+
+  const fetchNotifications = useCallback(async () => {
+    const safeActor = (activeActorId || 'xmelinqu').replace(/'/g, "''");
+    setIsLoadingNotifications(true);
+    setNotificationError(null);
+
+    try {
+      const sql = `
+        SELECT
+          n.notification_id,
+          n.type,
+          n.title,
+          n.body,
+          n.reference_type,
+          n.reference_id,
+          n.actor_employee_id,
+          n.created_at,
+          COALESCE(u.preferred_name, e.Name, u.full_name, n.actor_employee_id, 'System') AS actor_name,
+          CASE
+            WHEN n.is_read = 1 THEN 0
+            WHEN n.target_employee_id = 'ALL' THEN (
+              n.created_at > COALESCE(
+                (SELECT last_seen_announcements FROM user_profiles WHERE LOWER(employee_id) = '${safeActor}' LIMIT 1),
+                '2020-01-01 00:00:00'
+              )
+            )
+            ELSE 1
+          END AS is_unread
+        FROM notifications n
+        LEFT JOIN user_profiles u ON LOWER(n.actor_employee_id) = LOWER(u.employee_id)
+        LEFT JOIN Employees e ON LOWER(n.actor_employee_id) = LOWER(e.EmployeeID)
+        WHERE LOWER(n.target_employee_id) = '${safeActor}'
+           OR n.target_employee_id = 'ALL'
+        ORDER BY n.created_at DESC
+        LIMIT 30;
+      `;
+      const rows = await runSqlStatement(sql);
+      setNotifications(rows as NotificationRow[]);
+      setProxyOperational(true);
+    } catch (err) {
+      setNotificationError(
+        err instanceof Error ? err.message : 'Unable to load notifications'
+      );
+    } finally {
+      setIsLoadingNotifications(false);
+    }
+  }, [activeActorId, runSqlStatement]);
+
+  // App-start bootstrap: group messages, private messages, notifications, and teammates
+  useEffect(() => {
+    void fetchGroupMessagesList();
+    void fetchPrivateMessagesList();
+    void fetchNotifications();
+    void fetchTeammatesRoster();
+  }, [
+    fetchGroupMessagesList,
+    fetchPrivateMessagesList,
+    fetchNotifications,
+    fetchTeammatesRoster,
+  ]);
+
+  // 10-second polling for Group Chat while chat modal is open on GROUP tab
+  useEffect(() => {
+    if (!isChatOpen || !hasChatAccess || !settings.enableTeamChat || chatTab !== 'GROUP') {
+      return;
+    }
+
+    const timer = window.setInterval(async () => {
+      try {
+        const fresh = await fetchGroupMessagesList();
+        setGroupChatFeed((prev) => {
+          if (
+            fresh.length !== prev.length ||
+            (fresh[0] && prev[0] && fresh[0].id !== prev[0].id) ||
+            (fresh[fresh.length - 1] &&
+              prev[prev.length - 1] &&
+              fresh[fresh.length - 1].id !== prev[prev.length - 1].id)
+          ) {
+            return fresh;
+          }
+          return prev;
+        });
+      } catch (err) {
+        console.error('Group chat polling error:', err);
+      }
+    }, 10000);
+
+    return () => window.clearInterval(timer);
+  }, [isChatOpen, hasChatAccess, settings.enableTeamChat, chatTab, fetchGroupMessagesList]);
+
+  const handleSendAdminBroadcast = async () => {
+    if (!isAdminUser) {
+      showToast('warning', 'Admin broadcast is restricted to admin accounts.');
+      return;
+    }
+    const title = broadcastTitle.trim();
+    const body = broadcastBody.trim();
+    if (!title && !body) {
+      showToast('warning', 'Enter a broadcast title or message first.');
+      return;
+    }
+
+    setIsSendingBroadcast(true);
+    try {
+      const safeActor = (activeActorId || 'xmelinqu').replace(/'/g, "''");
+      const safeTitle = title.replace(/'/g, "''");
+      const safeBody = body.replace(/'/g, "''");
+      await runSqlStatement(`
+        INSERT INTO notifications (target_employee_id, actor_employee_id, type, title, body, reference_type, reference_id)
+        VALUES ('ALL', '${safeActor}', 'announcement', '${safeTitle}', '${safeBody}', 'system', 0);
+      `);
+      setBroadcastTitle('');
+      setBroadcastBody('');
+      await fetchNotifications();
+      showToast('success', 'Broadcast posted to all users!');
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to send broadcast'
+      );
+    } finally {
+      setIsSendingBroadcast(false);
+    }
   };
+
+  const handleMarkSingleNotificationRead = async (notificationId: number) => {
+    if (!notificationId) return;
+    setIsUpdatingNotifications(true);
+    try {
+      await runSqlStatement(
+        `UPDATE notifications SET is_read = 1 WHERE notification_id = ${Number(notificationId)};`
+      );
+      await fetchNotifications();
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not mark notification read'
+      );
+    } finally {
+      setIsUpdatingNotifications(false);
+    }
+  };
+
+  const handleDeleteSingleNotification = async (notificationId: number) => {
+    if (!notificationId) return;
+    setIsUpdatingNotifications(true);
+    try {
+      await runSqlStatement(
+        `DELETE FROM notifications WHERE notification_id = ${Number(notificationId)};`
+      );
+      await fetchNotifications();
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not delete notification'
+      );
+    } finally {
+      setIsUpdatingNotifications(false);
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    const safeActor = (activeActorId || 'xmelinqu').replace(/'/g, "''");
+    setIsUpdatingNotifications(true);
+    try {
+      await runSqlStatement(
+        `UPDATE notifications SET is_read = 1 WHERE LOWER(target_employee_id) = '${safeActor}' AND is_read = 0;`
+      );
+      await runSqlStatement(`
+        UPDATE user_profiles
+        SET last_seen_announcements = NOW()
+        WHERE LOWER(employee_id) = '${safeActor}';
+      `).catch(() => undefined);
+      await fetchNotifications();
+      showToast('success', 'Marked notifications as read.');
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to mark all as read'
+      );
+    } finally {
+      setIsUpdatingNotifications(false);
+    }
+  };
+
+  const handleClearAllNotifications = async () => {
+    const safeActor = (activeActorId || 'xmelinqu').replace(/'/g, "''");
+    const allClause = isAdminUser ? " OR target_employee_id = 'ALL'" : '';
+    setIsUpdatingNotifications(true);
+    try {
+      await runSqlStatement(
+        `DELETE FROM notifications WHERE LOWER(target_employee_id) = '${safeActor}'${allClause};`
+      );
+      await fetchNotifications();
+      showToast('success', 'Notifications cleared.');
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to clear notifications'
+      );
+    } finally {
+      setIsUpdatingNotifications(false);
+    }
+  };
+
+  const translateWithMyMemory = async (text: string, targetLang: string) => {
+    if (!text) return '';
+    const srcLang = targetLang === 'en' ? 'es' : 'en';
+    const res = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${srcLang}|${encodeURIComponent(targetLang)}`
+    );
+    const data = await res.json();
+    return data?.responseData?.translatedText || text;
+  };
+
+  const handleTranslateNotificationRow = async (
+    e: React.MouseEvent,
+    notif: NotificationRow
+  ) => {
+    e.stopPropagation();
+    const id = notif.notification_id;
+    if (!id || lang === 'en') return;
+
+    if (notifTranslations[id]) {
+      const next = { ...notifTranslations };
+      delete next[id];
+      setNotifTranslations(next);
+      return;
+    }
+
+    setTranslatingNotifId(id);
+    try {
+      const [tTitle, tBody] = await Promise.all([
+        notif.title ? translateWithMyMemory(notif.title, lang) : Promise.resolve(''),
+        notif.body ? translateWithMyMemory(notif.body, lang) : Promise.resolve(''),
+      ]);
+      setNotifTranslations((prev) => ({
+        ...prev,
+        [id]: { title: tTitle, body: tBody },
+      }));
+    } catch (err) {
+      console.error('Notification translate error:', err);
+    } finally {
+      setTranslatingNotifId(null);
+    }
+  };
+
+  const handleNotificationRowClick = async (row: NotificationRow) => {
+    const isUnread = row.is_unread === 1 || row.is_unread === true;
+    if (isUnread && row.reference_type !== 'system') {
+      await runSqlStatement(
+        `UPDATE notifications SET is_read = 1 WHERE notification_id = ${Number(row.notification_id)};`
+      ).catch(() => undefined);
+      await fetchNotifications();
+    }
+
+    setIsNotificationsOpen(false);
+
+    if (row.reference_type === 'post') {
+      setActiveTab('info');
+      showToast('info' as 'success', `Opening post #${row.reference_id || ''}`);
+    } else if (row.reference_type === 'dm') {
+      if (!settings.enableTeamChat) {
+        showToast('warning', 'Team Chat is turned off in Settings.');
+        return;
+      }
+      const senderId = String(row.actor_employee_id || '')
+        .trim()
+        .toLowerCase();
+      setChatTab('DM');
+      if (senderId) {
+        setActiveDMUser(senderId);
+        void fetchPrivateMessagesList(senderId);
+      }
+      setIsChatOpen(true);
+    } else if (row.reference_type === 'group_chat') {
+      if (!settings.enableTeamChat) {
+        showToast('warning', 'Team Chat is turned off in Settings.');
+        return;
+      }
+      setChatTab('GROUP');
+      void fetchGroupMessagesList();
+      setIsChatOpen(true);
+    }
+  };
+
+  // --- RTS TEAM CHAT HANDLERS ---
+
+  const playSendAudio = () => {
+    if (!settings.gameSoundEffects) return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(900, audioCtx.currentTime + 0.08);
+      osc.start();
+      gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.08);
+      osc.stop(audioCtx.currentTime + 0.08);
+    } catch {
+      // ignore audio context restrictions
+    }
+  };
+
+  const handleChatTabSwitch = async (nextTab: 'GROUP' | 'DM') => {
+    setChatTab(nextTab);
+    setChatTranslations({});
+    if (nextTab === 'DM') {
+      await fetchTeammatesRoster();
+      if (activeDMUser) {
+        await fetchPrivateMessagesList(activeDMUser);
+      } else {
+        setPrivateChatFeed([]);
+      }
+    } else {
+      await fetchGroupMessagesList();
+    }
+  };
+
+  const handleSelectDMTeammate = async (empId: string) => {
+    setActiveDMUser(empId);
+    setChatTranslations({});
+    await fetchPrivateMessagesList(empId);
+  };
+
+  const handleClearPrivateConversation = async () => {
+    if (!activeActorId || !activeDMUser) return;
+    const me = activeActorId.replace(/'/g, "''");
+    const them = activeDMUser.trim().toLowerCase().replace(/'/g, "''");
+    await runSqlStatement(`
+      DELETE FROM private_messages
+      WHERE (LOWER(TRIM(sender_id)) = '${me}' AND LOWER(TRIM(receiver_id)) = '${them}')
+         OR (LOWER(TRIM(sender_id)) = '${them}' AND LOWER(TRIM(receiver_id)) = '${me}');
+    `);
+    await fetchPrivateMessagesList(activeDMUser);
+  };
+
+  const handleTranslateChatMessages = async () => {
+    const isDM = chatTab === 'DM';
+    const msgs = isDM ? privateChatFeed : groupChatFeed;
+    const incoming = msgs.filter((m) => {
+      const sid = String(m.sender_id || '').trim().toLowerCase();
+      return sid !== activeActorId && m.message && !/<img\b/i.test(m.message);
+    });
+    if (incoming.length === 0) return;
+
+    const lastIncoming = incoming[incoming.length - 1];
+    const sampleKey =
+      (isDM ? 'dm_' : 'grp_') +
+      (lastIncoming.id || lastIncoming.message.slice(0, 20));
+
+    if (chatTranslations[sampleKey]?.lang === lang) {
+      setChatTranslations({});
+      return;
+    }
+
+    setIsTranslatingChat(true);
+    try {
+      const nextCache = { ...chatTranslations };
+      await Promise.all(
+        incoming.slice(-10).map(async (m) => {
+          const key = (isDM ? 'dm_' : 'grp_') + (m.id || m.message.slice(0, 20));
+          if (nextCache[key]?.lang === lang) return;
+          const tr = await translateWithMyMemory(m.message, lang);
+          if (tr) nextCache[key] = { text: tr, lang };
+        })
+      );
+      setChatTranslations(nextCache);
+    } finally {
+      setIsTranslatingChat(false);
+    }
+  };
+
+  const handleUnsendMyLastMessage = async () => {
+    if (!activeActorId) return;
+    const isDM = chatTab === 'DM';
+    const currentList = isDM
+      ? await fetchPrivateMessagesList(activeDMUser)
+      : await fetchGroupMessagesList();
+
+    const myLastMsg = currentList
+      .slice()
+      .reverse()
+      .find((m) => String(m.sender_id || '').trim().toLowerCase() === activeActorId);
+
+    if (!myLastMsg?.id) {
+      showToast('warning', 'No recent message found in active thread.');
+      return;
+    }
+
+    const table = isDM ? 'private_messages' : 'group_messages';
+    await runSqlStatement(`DELETE FROM ${table} WHERE id = ${Number(myLastMsg.id)};`);
+
+    if (isDM) {
+      await fetchPrivateMessagesList(activeDMUser);
+    } else {
+      await fetchGroupMessagesList();
+    }
+  };
+
+  const handleDispatchChatMessage = async () => {
+    if (!activeActorId || !hasChatAccess || isSendingChat) return;
+    const isDM = chatTab === 'DM';
+    const rawText = chatInput.trim();
+    if (!rawText && !chatFile) return;
+
+    setIsSendingChat(true);
+    try {
+      let uploadedUrl = '';
+      if (chatFile) {
+        const reader = new FileReader();
+        const dataUri = await new Promise<string>((resolve, reject) => {
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read selected file'));
+          reader.readAsDataURL(chatFile);
+        });
+
+        const res = await fetch(CLOUDINARY_UPLOAD_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            file: dataUri,
+            upload_preset: CLOUDINARY_UPLOAD_PRESET,
+          }),
+        });
+        const uploadJson = await res.json();
+        uploadedUrl = String(
+          uploadJson?.secure_url || uploadJson?.data?.secure_url || ''
+        );
+        if (!res.ok || !uploadedUrl) {
+          showToast('error', 'Could not get image URL from Cloudinary.');
+          return;
+        }
+      }
+
+      const escapedText = rawText
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      const imgHtml = uploadedUrl
+        ? `<img src="${uploadedUrl}" style="max-width:100%; max-height:190px; border-radius:8px; display:block;${
+            escapedText ? ' margin-bottom:6px;' : ''
+          }" />`
+        : '';
+      const finalMessage = `${imgHtml}${escapedText}`;
+
+      playSendAudio();
+
+      const safeSenderId = activeActorId.replace(/'/g, "''");
+      const safeSenderName = String(
+        currentUser?.firstName || currentUser?.username || 'RTS Associate'
+      )
+        .trim()
+        .replace(/'/g, "''");
+      const safeMsg = finalMessage.trim().replace(/'/g, "''");
+      const safePreview = rawText.slice(0, 100).replace(/'/g, "''");
+
+      if (isDM) {
+        const safeRecipient = String(activeDMUser || '')
+          .trim()
+          .toLowerCase()
+          .replace(/'/g, "''");
+        if (!safeRecipient) return;
+
+        await runSqlStatement(`
+          INSERT INTO private_messages (sender_id, receiver_id, message)
+          VALUES ('${safeSenderId}', '${safeRecipient}', '${safeMsg}');
+        `);
+
+        if (safeRecipient !== safeSenderId) {
+          await runSqlStatement(`
+            INSERT INTO notifications (target_employee_id, actor_employee_id, type, title, body, reference_type, reference_id)
+            VALUES ('${safeRecipient}', '${safeSenderId}', 'dm', 'New private message', '${safePreview || 'Attachment'}', 'dm', 0);
+          `).catch(() => undefined);
+        }
+
+        await fetchPrivateMessagesList(activeDMUser);
+      } else {
+        await runSqlStatement(`
+          INSERT INTO group_messages (sender_id, sender_name, message)
+          VALUES ('${safeSenderId}', '${safeSenderName}', '${safeMsg}');
+        `);
+
+        if (rawText.includes('@')) {
+          const safeLower = rawText.toLowerCase().replace(/'/g, "''");
+          await runSqlStatement(`
+            INSERT INTO notifications (target_employee_id, actor_employee_id, type, title, body, reference_type, reference_id)
+            SELECT DISTINCT
+              LOWER(u.employee_id),
+              '${safeSenderId}',
+              'mention',
+              'You were mentioned in group chat',
+              '${safePreview}',
+              'group_chat',
+              0
+            FROM user_profiles u
+            WHERE LOWER(u.employee_id) != '${safeSenderId}'
+              AND (
+                '${safeLower}' LIKE CONCAT('%@', LOWER(u.employee_id), '%')
+                OR (
+                  u.preferred_name IS NOT NULL
+                  AND u.preferred_name != ''
+                  AND '${safeLower}' LIKE CONCAT('%@', LOWER(REPLACE(u.preferred_name, ' ', '')), '%')
+                )
+              );
+          `).catch(() => undefined);
+        }
+
+        await fetchGroupMessagesList();
+      }
+
+      setChatInput('');
+      setChatFile(null);
+      setShowChatFilePicker(false);
+      if (chatFileInputRef.current) chatFileInputRef.current.value = '';
+    } catch (err) {
+      console.error('Dispatch chat error:', err);
+      showToast('error', 'Failed to send chat message.');
+    } finally {
+      setIsSendingChat(false);
+    }
+  };
+
+  const runRandomDbQuery = useCallback(
+    async (tableKey?: string, randomPick = false) => {
+      const pick = randomPick
+        ? RANDOM_DB_QUERIES[Math.floor(Math.random() * RANDOM_DB_QUERIES.length)] ||
+          RANDOM_DB_QUERIES[0]
+        : RANDOM_DB_QUERIES.find((q) => q.key === (tableKey || selectedRandomTableKey)) ||
+          RANDOM_DB_QUERIES[0];
+
+      setSelectedRandomTableKey(pick.key);
+      setRandomQueryLabel(pick.label);
+      setRandomQuerySql(pick.sql);
+      setRandomQueryError(null);
+      setIsRunningRandomQuery(true);
+      setIsRandomQueryExpanded(true);
+
+      try {
+        const rows = await runSqlStatement(pick.sql);
+        setRandomQueryRows(rows as Record<string, unknown>[]);
+        setProxyOperational(true);
+      } catch (err) {
+        setRandomQueryRows([]);
+        setRandomQueryError(
+          err instanceof Error ? err.message : 'Unable to run query'
+        );
+      } finally {
+        setIsRunningRandomQuery(false);
+      }
+    },
+    [runSqlStatement, selectedRandomTableKey]
+  );
+
+  const saveSettings = useCallback(
+    async (
+      nextSettings: AppSettingsState,
+      nextLang: LangCode = lang,
+      nextDisplayNameMode: DisplayNameMode = displayNameMode,
+      notify = false
+    ) => {
+      setSettings(nextSettings);
+      setLang(nextLang);
+      setDisplayNameMode(nextDisplayNameMode);
+
+      try {
+        window.localStorage.setItem('ll_settings', JSON.stringify(nextSettings));
+        window.localStorage.setItem('ll_lang', nextLang);
+        window.localStorage.setItem('app_lang', nextLang);
+        window.localStorage.setItem('ll_display_name_mode', nextDisplayNameMode);
+      } catch {
+        // ignore storage errors
+      }
+
+      const empId = String(currentUser?.employeeId || '').trim();
+      if (empId) {
+        const safeEmpId = empId.replace(/'/g, "''");
+        const safeLang = String(nextLang).replace(/'/g, "''");
+        const safeTheme = nextSettings.lightMode ? 'light' : 'dark';
+        const bioFlag = nextSettings.requireFaceId ? 1 : 0;
+
+        try {
+          await runSqlStatement(`
+            UPDATE app_users
+            SET preferred_lang = '${safeLang}',
+                biometrics_enabled = ${bioFlag}
+            WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeEmpId}'));
+          `);
+        } catch (err) {
+          console.warn('TiDB app_users settings sync skipped/failed:', err);
+        }
+
+        try {
+          await runSqlStatement(`
+            INSERT INTO user_profiles (employee_id, email, card_theme)
+            SELECT
+              '${safeEmpId}',
+              COALESCE(
+                (SELECT NULLIF(TRIM(Email), '') FROM app_users WHERE CONVERT(LOWER(TRIM(EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM('${safeEmpId}')) USING utf8mb4) LIMIT 1),
+                ''
+              ),
+              '${safeTheme}'
+            ON DUPLICATE KEY UPDATE
+              card_theme = '${safeTheme}';
+          `);
+        } catch (err) {
+          console.warn('TiDB user_profiles theme sync skipped/failed:', err);
+        }
+      }
+
+      if (notify) {
+        showToast('success', 'Settings saved.');
+      }
+    },
+    [currentUser?.employeeId, displayNameMode, lang, runSqlStatement, showToast]
+  );
 
   const unwrapRows = (raw: unknown): Record<string, unknown>[] => {
     if (Array.isArray(raw)) return raw as Record<string, unknown>[];
@@ -1375,43 +2609,90 @@ export function App() {
     return [];
   };
 
- const persistSessionUser = (row: Record<string, unknown>, fallbackEmpId: string) => {
-  const empId = String(row.EmployeeID || fallbackEmpId).trim();
-  const rawName = String(
-    row.real_name || row.preferred_name || row.Name || empId
-  ).trim();
-  const workName = rawName.split(/\s+/)[0] || empId;
-  const handle = String(row.Username || workName).trim();
-  const photoURL = String(row.PhotoURL || '').trim();
-  const email = String(row.email || row.Email || '').trim();
+  const persistSessionUser = (
+    row: Record<string, unknown>,
+    fallbackEmpId: string
+  ) => {
+    const empId = String(row.EmployeeID || fallbackEmpId).trim();
+    const rawName = String(
+      row.real_name || row.preferred_name || row.Name || empId
+    ).trim();
+    const workName = rawName.split(/\s+/)[0] || empId;
+    const handle = String(row.Username || workName).trim();
+    const photoURL = String(row.PhotoURL || '').trim();
+    const email = String(row.email || row.Email || '').trim();
 
-  const sessionData: StoredSession = {
-    employeeID: empId,
-    name: workName,
-    username: handle,
-    photoURL,
-    email,
-    expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+    const sessionData: StoredSession = {
+      employeeID: empId,
+      name: workName,
+      username: handle,
+      photoURL,
+      email,
+      expiresAt: Date.now() + SESSION_TTL_MS,
+    };
+
+    window.localStorage.setItem(
+      'launchpad_session',
+      JSON.stringify(sessionData)
+    );
+
+    const accountUser: AccountUser = {
+      employeeId: empId,
+      firstName: workName,
+      username: handle,
+      email,
+      photoUrl: photoURL,
+    };
+    setCurrentUser(accountUser);
+    window.localStorage.setItem('ll_current_user', JSON.stringify(accountUser));
+
+    const greetingName =
+      displayNameMode === 'username' ? handle || workName : workName;
+    return { workName, greetingName, empId };
   };
 
-  window.localStorage.setItem('launchpad_session', JSON.stringify(sessionData));
-
-  const accountUser: AccountUser = {
-    employeeId: empId,
-    firstName: workName,
-    username: handle,
-    email,
-    photoUrl: photoURL,
+  const syncUserPatchToStorage = (patch: Partial<AccountUser>) => {
+    setCurrentUser((prev) => {
+      const next = prev ? { ...prev, ...patch } : null;
+      if (next) {
+        window.localStorage.setItem('ll_current_user', JSON.stringify(next));
+        try {
+          const rawSession = window.localStorage.getItem('launchpad_session');
+          if (rawSession) {
+            const parsed = JSON.parse(rawSession) as StoredSession;
+            window.localStorage.setItem(
+              'launchpad_session',
+              JSON.stringify({
+                ...parsed,
+                name: next.firstName || parsed.name,
+                username: next.username || parsed.username,
+                email: next.email ?? parsed.email,
+              })
+            );
+          }
+        } catch {
+          // ignore storage parse error
+        }
+      }
+      return next;
+    });
   };
-  setCurrentUser(accountUser);
-  window.localStorage.setItem('ll_current_user', JSON.stringify(accountUser));
 
-  const greetingName =
-    displayNameMode === 'username' ? handle || workName : workName;
-  return { workName, greetingName, empId };
-};
+  const sendVerificationCodeEmail = async (
+    to: string,
+    code: string,
+    name = 'RTS Team Member'
+  ) => {
+    const res = await fetch(SEND_EMAIL_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, code, name }),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+  };
 
-  // handleLoginSubmit
   const handleLoginSubmit = async () => {
     const empId = loginEmployeeId.trim();
     const pass = loginPassword.trim();
@@ -1426,39 +2707,38 @@ export function App() {
       const safeId = empId.replace(/'/g, "''");
       const safePass = pass.replace(/'/g, "''");
 
-      // In handleLoginSubmit:
-const sql = `
- SELECT
-  au.EmployeeID,
-  COALESCE(
-    NULLIF(TRIM(up.preferred_name), ''),
-    CASE
-      WHEN NULLIF(TRIM(au.Name), '') IS NOT NULL
-       AND LOWER(TRIM(au.Name)) != LOWER(TRIM(au.EmployeeID))
-      THEN TRIM(au.Name)
-      ELSE NULL
-    END,
-    NULLIF(TRIM(e.Name), ''),
-    NULLIF(TRIM(l.Name), ''),
-    au.EmployeeID
-  ) AS real_name,
-  COALESCE(
-    NULLIF(TRIM(au.Username), ''),
-    NULLIF(TRIM(up.preferred_name), ''),
-    au.EmployeeID
-  ) AS Username,
-  au.email AS email,
-  COALESCE(NULLIF(TRIM(up.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS PhotoURL
-FROM app_users au
-LEFT JOIN Employees e
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
-LEFT JOIN Leadership l
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(l.EmployeeID)) USING utf8mb4)
-LEFT JOIN user_profiles up
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(up.employee_id)) USING utf8mb4)
-WHERE CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM('${safeId}')) USING utf8mb4)
-  AND au.password_hash = '${safePass}'
-LIMIT 1;
+      const sql = `
+        SELECT
+          au.EmployeeID,
+          COALESCE(
+            NULLIF(TRIM(up.preferred_name), ''),
+            CASE
+              WHEN NULLIF(TRIM(au.Name), '') IS NOT NULL
+               AND LOWER(TRIM(au.Name)) != LOWER(TRIM(au.EmployeeID))
+              THEN TRIM(au.Name)
+              ELSE NULL
+            END,
+            NULLIF(TRIM(e.Name), ''),
+            NULLIF(TRIM(l.Name), ''),
+            au.EmployeeID
+          ) AS real_name,
+          COALESCE(
+            NULLIF(TRIM(au.Username), ''),
+            NULLIF(TRIM(up.preferred_name), ''),
+            au.EmployeeID
+          ) AS Username,
+          au.email AS email,
+          COALESCE(NULLIF(TRIM(up.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS PhotoURL
+        FROM app_users au
+        LEFT JOIN Employees e
+          ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
+        LEFT JOIN Leadership l
+          ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(l.EmployeeID)) USING utf8mb4)
+        LEFT JOIN user_profiles up
+          ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(up.employee_id)) USING utf8mb4)
+        WHERE CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM('${safeId}')) USING utf8mb4)
+          AND au.password_hash = '${safePass}'
+        LIMIT 1;
       `;
       const rawRes = await runSqlStatement(sql);
       const userList = unwrapRows(rawRes);
@@ -1470,22 +2750,21 @@ LIMIT 1;
       }
 
       const { greetingName } = persistSessionUser(user, empId);
-setLoginPassword('');
-setIsLoginModalOpen(false);
-showToast('success', `Welcome back, ${greetingName}!`);
+      setLoginPassword('');
+      setIsLoginModalOpen(false);
+      showToast('success', `Welcome back, ${greetingName}!`);
     } catch (err) {
-  console.error('Login Execution Error:', err);
-  const detail = err instanceof Error ? err.message : '';
-  showToast(
-    'error',
-    detail ? `Auth error: ${detail}` : 'Authentication service unavailable.'
-  );
-}finally {
+      console.error('Login Execution Error:', err);
+      const detail = err instanceof Error ? err.message : '';
+      showToast(
+        'error',
+        detail ? `Auth error: ${detail}` : 'Authentication service unavailable.'
+      );
+    } finally {
       setIsLoggingIn(false);
     }
   };
 
-  // loginWithBiometrics
   const handleLoginWithBiometrics = async () => {
     if (!window.PublicKeyCredential) {
       showToast(
@@ -1544,37 +2823,36 @@ showToast('success', `Welcome back, ${greetingName}!`);
         window.localStorage.setItem('last_bio_empId', empId);
         const safeId = empId.replace(/'/g, "''");
         const sql = `
-         SELECT
-  au.EmployeeID,
-  COALESCE(
-    NULLIF(TRIM(up.preferred_name), ''),
-    CASE
-      WHEN NULLIF(TRIM(au.Name), '') IS NOT NULL
-       AND LOWER(TRIM(au.Name)) != LOWER(TRIM(au.EmployeeID))
-      THEN TRIM(au.Name)
-      ELSE NULL
-    END,
-    NULLIF(TRIM(e.Name), ''),
-    NULLIF(TRIM(l.Name), ''),
-    au.EmployeeID
-  ) AS real_name,
-  COALESCE(
-    NULLIF(TRIM(au.Username), ''),
-    NULLIF(TRIM(up.preferred_name), ''),
-    au.EmployeeID
-  ) AS Username,
-  au.email AS email,
-  COALESCE(NULLIF(TRIM(up.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS PhotoURL
-FROM app_users au
-LEFT JOIN Employees e
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
-LEFT JOIN Leadership l
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(l.EmployeeID)) USING utf8mb4)
-LEFT JOIN user_profiles up
-  ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(up.employee_id)) USING utf8mb4)
-WHERE CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM('${safeId}')) USING utf8mb4)
-  AND au.password_hash = '${safePass}'
-LIMIT 1;
+          SELECT
+            au.EmployeeID,
+            COALESCE(
+              NULLIF(TRIM(up.preferred_name), ''),
+              CASE
+                WHEN NULLIF(TRIM(au.Name), '') IS NOT NULL
+                 AND LOWER(TRIM(au.Name)) != LOWER(TRIM(au.EmployeeID))
+                THEN TRIM(au.Name)
+                ELSE NULL
+              END,
+              NULLIF(TRIM(e.Name), ''),
+              NULLIF(TRIM(l.Name), ''),
+              au.EmployeeID
+            ) AS real_name,
+            COALESCE(
+              NULLIF(TRIM(au.Username), ''),
+              NULLIF(TRIM(up.preferred_name), ''),
+              au.EmployeeID
+            ) AS Username,
+            au.email AS email,
+            COALESCE(NULLIF(TRIM(up.avatar_url), ''), NULLIF(TRIM(e.PhotoURL), ''), '') AS PhotoURL
+          FROM app_users au
+          LEFT JOIN Employees e
+            ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(e.EmployeeID)) USING utf8mb4)
+          LEFT JOIN Leadership l
+            ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(l.EmployeeID)) USING utf8mb4)
+          LEFT JOIN user_profiles up
+            ON CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM(up.employee_id)) USING utf8mb4)
+          WHERE CONVERT(LOWER(TRIM(au.EmployeeID)) USING utf8mb4) = CONVERT(LOWER(TRIM('${safeId}')) USING utf8mb4)
+          LIMIT 1;
         `;
         const rawRes = await runSqlStatement(sql);
         const rows = unwrapRows(rawRes);
@@ -1582,9 +2860,9 @@ LIMIT 1;
 
         if (user && user.EmployeeID) {
           const { greetingName } = persistSessionUser(user, empId);
-setLoginPassword('');
-setIsLoginModalOpen(false);
-showToast('success', `Welcome back, ${greetingName}!`);
+          setLoginPassword('');
+          setIsLoginModalOpen(false);
+          showToast('success', `Welcome back, ${greetingName}!`);
         } else {
           showToast(
             'error',
@@ -1604,7 +2882,6 @@ showToast('success', `Welcome back, ${greetingName}!`);
     }
   };
 
-  // handleSendResetCode
   const handleSendResetCode = async () => {
     const email = resetEmailInput.trim();
 
@@ -1619,19 +2896,7 @@ showToast('success', `Welcome back, ${greetingName}!`);
     setIsSendingResetCode(true);
 
     try {
-      const res = await fetch(SEND_EMAIL_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: email,
-          code,
-          name: 'RTS Team Member',
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
+      await sendVerificationCodeEmail(email, code, 'RTS Team Member');
       showToast('success', 'Verification code sent to your email!');
       setIsForgotPasswordOpen(false);
       setResetCodeEntry('');
@@ -1647,29 +2912,36 @@ showToast('success', `Welcome back, ${greetingName}!`);
   };
 
   const handleSaveNewPin = async () => {
+    const email = resetEmailState.trim();
+    const newPin = newPinInput.trim();
+
     if (!resetCodeEntry.trim() || resetCodeEntry.trim() !== resetCodeState) {
       showToast('error', 'Invalid verification code.');
       return;
     }
-    if (!newPinInput.trim() || newPinInput.trim().length < 4) {
+    if (!email || !newPin) {
+      await runSqlStatement('SELECT 1 WHERE 1=0;');
+      showToast('warning', 'Please enter a valid email and new PIN.');
+      return;
+    }
+    if (newPin.length < 4) {
       showToast('warning', 'PIN / Passcode must be at least 4 characters.');
       return;
     }
-    if (newPinInput !== confirmNewPinInput) {
+    if (newPin !== confirmNewPinInput.trim()) {
       showToast('error', 'Passwords do not match!');
       return;
     }
 
     setIsSavingNewPin(true);
     try {
-      const safeEmail = resetEmailState.trim().replace(/'/g, "''");
-      const safePin = newPinInput.trim().replace(/'/g, "''");
-      // In handleSaveNewPin:
-const sql = `
-  UPDATE app_users
-  SET password_hash = '${safePin}'
-  WHERE LOWER(TRIM(email)) = LOWER(TRIM('${safeEmail}'));
-`;
+      const safeEmail = email.replace(/'/g, "''");
+      const safePin = newPin.replace(/'/g, "''");
+      const sql = `
+        UPDATE app_users
+        SET password_hash = '${safePin}'
+        WHERE LOWER(TRIM(email)) = LOWER(TRIM('${safeEmail}'));
+      `;
       await runSqlStatement(sql);
       setIsSetNewPinOpen(false);
       setIsLoginModalOpen(true);
@@ -1685,12 +2957,11 @@ const sql = `
     }
   };
 
-  // handleRegisterSubmit
   const handleRegisterSubmit = async () => {
     const pass = regPassword.trim();
     const confirm = regConfirmPassword.trim();
     const empId = regEmployeeId.trim();
-    const email = regEmail.trim();
+    const email = regEmail.trim().toLowerCase();
     const firstName = regFirstName.trim();
     const handle = regUsername.trim();
 
@@ -1705,10 +2976,7 @@ const sql = `
     }
 
     if (handle && !/^[a-zA-Z0-9_ -]{2,20}$/.test(handle)) {
-      showToast(
-        'warning',
-        '2-20 characters max (no special characters)'
-      );
+      showToast('warning', '2-20 characters max (no special characters)');
       return;
     }
 
@@ -1718,37 +2986,45 @@ const sql = `
       const safePass = pass.replace(/'/g, "''");
       const safeEmail = email.replace(/'/g, "''");
       const safeName = (firstName || empId).replace(/'/g, "''");
-      const safeUsername = (handle || safeName.split(' ')[0] || empId).replace(
-        /'/g,
-        "''"
-      );
-
-      // In handleRegisterSubmit:
-const sql = `
-  INSERT INTO app_users (EmployeeID, Name, Username, email, password_hash)
-  VALUES ('${safeId}', '${safeName}', '${safeUsername}', '${safeEmail}', '${safePass}')
-  ON DUPLICATE KEY UPDATE
-    Name = IF(VALUES(Name) != '', VALUES(Name), Name),
-    Username = IF(VALUES(Username) != '', VALUES(Username), Username),
-    email = IF(VALUES(email) != '', VALUES(email), email),
-    password_hash = VALUES(password_hash);
-`;
-      await runSqlStatement(sql);
-
-      persistSessionUser(
-        {
-          EmployeeID: empId,
-          real_name: firstName || empId,
-          Username: handle || firstName || empId,
-          email,
-        },
+      const safeUsername = (
+        handle ||
+        safeName.split(/\s+/)[0] ||
         empId
-      );
+      ).replace(/'/g, "''");
 
-      setRegPassword('');
-      setRegConfirmPassword('');
+      const existingRows = unwrapRows(
+        await runSqlStatement(
+          `SELECT EmployeeID FROM app_users WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeId}')) LIMIT 1;`
+        )
+      );
+      if (existingRows.length > 0) {
+        showToast(
+          'error',
+          `An account with Employee ID "${empId}" already exists. Please log in instead.`
+        );
+        return;
+      }
+
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const safeCode = code.replace(/'/g, "''");
+
+      await runSqlStatement(`
+        INSERT INTO app_users (EmployeeID, Name, Username, email, password_hash, verification_code, is_verified)
+        VALUES ('${safeId}', '${safeName}', '${safeUsername}', '${safeEmail}', '${safePass}', '${safeCode}', 0);
+      `);
+
+      setGeneratedCodeState(code);
+      setPendingVerifyEmpId(empId);
+      setPendingVerifyEmail(email);
+      setPendingVerifyName(firstName || empId);
+      setPendingVerifyUsername(handle || firstName || empId);
+      setVerificationCodeInput('');
+
+      await sendVerificationCodeEmail(email, code, firstName || 'RTS Team Member');
+
       setIsLoginModalOpen(false);
-      showToast('success', `Account ready! Welcome, ${firstName || empId}!`);
+      setIsVerifyEmailOpen(true);
+      showToast('success', 'Verification code sent! Check your email.');
     } catch (err) {
       console.error('Registration failed:', err);
       showToast(
@@ -1757,6 +3033,113 @@ const sql = `
       );
     } finally {
       setIsRegistering(false);
+    }
+  };
+
+  const handleResendVerificationCode = async () => {
+    const targetEmail = (pendingVerifyEmail || regEmail || '').trim();
+    const targetEmpId = (pendingVerifyEmpId || regEmployeeId || '').trim();
+    if (!targetEmail || !targetEmpId) {
+      showToast('warning', 'Missing email or Employee ID to resend code.');
+      return;
+    }
+
+    setIsResendingCode(true);
+    try {
+      const newCode = String(Math.floor(100000 + Math.random() * 900000));
+      const safeCode = newCode.replace(/'/g, "''");
+      const safeId = targetEmpId.replace(/'/g, "''");
+
+      await runSqlStatement(`
+        UPDATE app_users
+        SET verification_code = '${safeCode}'
+        WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeId}'));
+      `);
+
+      setGeneratedCodeState(newCode);
+      await sendVerificationCodeEmail(
+        targetEmail,
+        newCode,
+        pendingVerifyName || 'RTS Team Member'
+      );
+      showToast('success', 'A new verification code has been sent to your email.');
+    } catch (err) {
+      console.error('Resend code error:', err);
+      showToast('error', 'Failed to resend verification code.');
+    } finally {
+      setIsResendingCode(false);
+    }
+  };
+
+  const handleVerifyEmail = async () => {
+    const MASTER_KEY = '999999';
+    const enteredCode = verificationCodeInput.trim();
+    const empId = (pendingVerifyEmpId || regEmployeeId || '').trim();
+    const actualCode = String(generatedCodeState || '');
+
+    if (!enteredCode) {
+      showToast('error', 'Please enter your verification code.');
+      return;
+    }
+
+    if (enteredCode !== actualCode && enteredCode !== MASTER_KEY) {
+      showToast(
+        'error',
+        'Invalid code. Please try again or use supervisor key.'
+      );
+      return;
+    }
+
+    setIsVerifyingEmail(true);
+    try {
+      const safeId = empId.replace(/'/g, "''");
+
+      await runSqlStatement(`
+        UPDATE app_users
+        SET is_verified = 1
+        WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeId}'));
+      `);
+
+      const rows = unwrapRows(
+        await runSqlStatement(`
+          SELECT EmployeeID, Name, Username, email, is_verified
+          FROM app_users
+          WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeId}'))
+          LIMIT 1;
+        `)
+      );
+      const dbUser = rows[0] || {};
+      const resolvedName = String(
+        pendingVerifyName || dbUser.Name || empId || 'RTS Team Member'
+      ).trim();
+      const resolvedUsername = String(
+        pendingVerifyUsername ||
+          dbUser.Username ||
+          resolvedName.split(/\s+/)[0] ||
+          empId
+      ).trim();
+
+      const { greetingName } = persistSessionUser(
+        {
+          EmployeeID: dbUser.EmployeeID || empId,
+          real_name: resolvedName,
+          Username: resolvedUsername,
+          email: dbUser.email || pendingVerifyEmail,
+        },
+        empId
+      );
+
+      setRegPassword('');
+      setRegConfirmPassword('');
+      setVerificationCodeInput('');
+      setIsVerifyEmailOpen(false);
+      setIsLoginModalOpen(false);
+      showToast('success', `Account verified! Welcome, ${greetingName}!`);
+    } catch (err) {
+      console.error('Email verification error:', err);
+      showToast('error', 'Could not complete email verification.');
+    } finally {
+      setIsVerifyingEmail(false);
     }
   };
 
@@ -1837,7 +3220,6 @@ const sql = `
     }
   };
 
-  // getProfile utility flow
   const handleGetProfile = async (targetEmployeeId?: string) => {
     const targetId = String(
       targetEmployeeId || currentUser?.employeeId || 'xmelinqu'
@@ -1846,7 +3228,6 @@ const sql = `
     await fetchAssociateProfile(targetId, true);
   };
 
-  // updateStatusOnly flow
   const handleUpdateStatusOnly = async () => {
     const empId = String(
       currentUser?.employeeId ||
@@ -1888,7 +3269,6 @@ const sql = `
     }
   };
 
-  // searchUnsplashBanners flow
   const handleSearchUnsplashBanners = async (queryOverride?: string) => {
     const q = (queryOverride ?? unsplashQuery).trim();
     if (!q) return;
@@ -1927,7 +3307,10 @@ const sql = `
     }
   };
 
-  const persistBannerUrlToDb = async (empId: string, bannerUrl: string | null) => {
+  const persistBannerUrlToDb = async (
+    empId: string,
+    bannerUrl: string | null
+  ) => {
     const safeEmpId = empId.trim().replace(/'/g, "''");
     const safeBanner =
       bannerUrl && bannerUrl.trim() !== ''
@@ -1949,7 +3332,6 @@ const sql = `
     await runSqlStatement(sql);
   };
 
-  // uploadCustomBanner flow
   const handleUploadCustomBanner = async () => {
     const empId = String(
       currentUser?.employeeId ||
@@ -2005,7 +3387,6 @@ const sql = `
     }
   };
 
-  // resetBanner flow
   const handleResetBanner = async () => {
     const empId = String(
       currentUser?.employeeId ||
@@ -2035,7 +3416,6 @@ const sql = `
     }
   };
 
-  // prefillProfileEditor flow
   const handlePrefillAndOpenEditor = async () => {
     const targetId = String(
       associateProfile?.employee_id ||
@@ -2112,7 +3492,6 @@ const sql = `
     return dataUri;
   };
 
-  // Update Photo flow
   const handleSaveProfilePhotoOnly = async () => {
     const empId = String(
       currentUser?.employeeId ||
@@ -2185,7 +3564,6 @@ const sql = `
     }
   };
 
-  // updateProfileJS flow
   const handleUpdateProfile = async () => {
     const empId = String(
       currentUser?.employeeId ||
@@ -2374,7 +3752,7 @@ const sql = `
     }, 250);
 
     return () => window.clearTimeout(timer);
-  }, [trimmedQuery]);
+  }, [trimmedQuery, runSqlStatement]);
 
   const mainTabs: {
     id: MainTabId;
@@ -2409,11 +3787,24 @@ const sql = `
         setIsQrModalOpen(true);
         break;
       case 'chat':
+        if (!settings.enableTeamChat) {
+          showToast('warning', 'Team Chat is turned off in Settings.');
+          return;
+        }
+        void fetchTeammatesRoster();
+        if (chatTab === 'DM') {
+          void fetchPrivateMessagesList(activeDMUser);
+        } else {
+          void fetchGroupMessagesList();
+        }
+        setIsChatOpen(true);
         break;
       case 'gallery':
+        setIsGalleryOpen(true);
         break;
       case 'notifications':
         setIsNotificationsOpen(true);
+        void fetchNotifications();
         break;
     }
   };
@@ -2421,8 +3812,12 @@ const sql = `
   const handleNavMenuModal = (target: NavMenuModalTarget) => {
     if (target === 'rts_games') setIsRtsGamesOpen(true);
     if (target === 'account') {
-      setAuthTab('login');
-      setIsLoginModalOpen(true);
+      if (currentUser) {
+        setIsManageAccountOpen(true);
+      } else {
+        setAuthTab('login');
+        setIsLoginModalOpen(true);
+      }
     }
     if (target === 'settings') setIsSettingsOpen(true);
   };
@@ -2450,20 +3845,81 @@ const sql = `
     : associateProfile?.avatar_url || PLACEHOLDER_EMP;
 
   const regEmailInvalid =
-    regEmail.trim().length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim());
+    regEmail.trim().length > 0 &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim());
   const regPasswordMismatch =
     regConfirmPassword.length > 0 && regPassword !== regConfirmPassword;
+
+  const activeScenario =
+    DEBRIEF_SCENARIOS[debriefStep % DEBRIEF_SCENARIOS.length];
+
+  const isDM = chatTab === 'DM';
+  const activeChatMsgs = isDM ? privateChatFeed : groupChatFeed;
+  const hasActiveChatTranslations = Object.keys(chatTranslations).length > 0;
+
+  const chatUiLabels: Record<string, { empty: string; you: string }> = {
+    en: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || 'No private messages yet. Start the conversation!'
+          : t.chatEmptyDMSelect || 'Select a teammate above to start a DM.'
+        : t.chatEmptyGroup || 'No messages yet. Start the conversation!',
+      you: t.chatYou || 'You',
+    },
+    es: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || '¡No hay mensajes privados aún. Inicia la conversación!'
+          : t.chatEmptyDMSelect || 'Selecciona un compañero arriba para iniciar un MD.'
+        : t.chatEmptyGroup || '¡No hay mensajes aún. Inicia la conversación!',
+      you: t.chatYou || 'Tú',
+    },
+    fr: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || 'Pas encore de messages privés. Commencez la conversation !'
+          : t.chatEmptyDMSelect || 'Sélectionnez un coéquipier ci-dessus pour démarrer un MP.'
+        : t.chatEmptyGroup || 'Pas encore de messages. Commencez la conversation !',
+      you: t.chatYou || 'Vous',
+    },
+    ht: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || 'Poko gen mesaj prive. Kòmanse konvèsasyon an!'
+          : t.chatEmptyDMSelect || 'Chwazi yon koekipye anwo a pou kòmanse yon DM.'
+        : t.chatEmptyGroup || 'Poko gen mesaj. Kòmanse konvèsasyon an!',
+      you: t.chatYou || 'Ou menm',
+    },
+    hi: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || 'अभी तक कोई निजी संदेश नहीं। बातचीत शुरू करें!'
+          : t.chatEmptyDMSelect || 'DM शुरू करने के लिए ऊपर किसी साथी को चुनें।'
+        : t.chatEmptyGroup || 'अभी तक कोई संदेश नहीं। बातचीत शुरू करें!',
+      you: t.chatYou || 'आप',
+    },
+    ur: {
+      empty: isDM
+        ? activeDMUser
+          ? t.chatEmptyDMNoMsg || 'ابھی تک کوئی نجی پیغام نہیں۔ گفتگو شروع کریں!'
+          : t.chatEmptyDMSelect || 'DM شروع کرنے کے لیے اوپر کسی ساتھی کو منتخب کریں۔'
+        : t.chatEmptyGroup || 'ابھی تک کوئی پیغام نہیں۔ گفتگو شروع کریں!',
+      you: t.chatYou || 'آپ',
+    },
+  };
+  const currentChatLabels = chatUiLabels[lang] || chatUiLabels.en;
 
   return (
     <div
       style={{
         minHeight: '100vh',
-        background: '#050608',
-        color: '#f8fafc',
+        background: palette.appBg,
+        color: palette.textPrimary,
         fontFamily:
           "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
         display: 'flex',
         flexDirection: 'column',
+        transition: 'background 0.2s ease, color 0.2s ease',
       }}
     >
       {/* Toast Banner */}
@@ -2480,7 +3936,7 @@ const sql = `
             borderRadius: 10,
             fontWeight: 700,
             fontSize: '0.84rem',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
             backgroundColor:
               toastMessage.type === 'success'
                 ? '#14532d'
@@ -2508,7 +3964,7 @@ const sql = `
         lang={lang}
         userName={activeHeaderName}
         isOnline={proxyOperational}
-        unreadNotifications={currentUser ? 1 : 0}
+        unreadNotifications={unreadNotifCount}
         activeNavId={activeTab}
         navItems={mainTabs
           .filter((tab) => tab.visible)
@@ -2532,36 +3988,29 @@ const sql = `
       >
         {/* Home / Directory Tab */}
         {activeTab === 'directory' && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 14,
-            }}
-          >
-            {/* Quote Banner */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div
               onClick={() =>
                 setQuoteIndex((prev) => (prev + 1) % quotes.length)
               }
               title="Click for next quote"
               style={{
-                backgroundColor: '#090b10',
-                border: '1px solid #1e2430',
+                backgroundColor: palette.surfaceBg,
+                border: `1px solid ${palette.borderSubtle}`,
+                borderLeft: `4px solid ${palette.borderStark}`,
                 borderRadius: 10,
                 padding: '10px 14px',
                 textAlign: 'center',
                 fontStyle: 'italic',
                 fontWeight: 600,
                 fontSize: '0.9rem',
-                color: '#f1f5f9',
+                color: palette.textPrimary,
                 cursor: 'pointer',
               }}
             >
               {activeQuote}
             </div>
 
-            {/* Search Input */}
             <input
               type="search"
               value={searchTerm}
@@ -2574,15 +4023,14 @@ const sql = `
                 width: '100%',
                 padding: '11px 14px',
                 borderRadius: 10,
-                border: '1.5px solid #eab308',
-                backgroundColor: '#0b0d12',
-                color: '#f8fafc',
+                border: `2px solid ${palette.borderStark}`,
+                backgroundColor: palette.inputBg,
+                color: palette.textPrimary,
                 fontSize: '0.95rem',
                 outline: 'none',
               }}
             />
 
-            {/* Empty State: Double Rainbow + Quick Search Buttons */}
             {trimmedQuery.length < 2 ? (
               <div
                 style={{
@@ -2599,8 +4047,8 @@ const sql = `
                     aspectRatio: '16 / 10',
                     borderRadius: 12,
                     overflow: 'hidden',
-                    border: '1px solid #262b36',
-                    backgroundColor: '#0b0d12',
+                    border: `2px solid ${palette.borderStark}`,
+                    backgroundColor: palette.surfaceBg,
                   }}
                 >
                   <img
@@ -2621,7 +4069,7 @@ const sql = `
                       margin: '0 0 6px',
                       fontSize: '1.3rem',
                       fontWeight: 800,
-                      color: '#f8fafc',
+                      color: palette.textPrimary,
                     }}
                   >
                     {dictExtra.emptyTitle || 'Oh, hi! 🤩'}
@@ -2630,7 +4078,7 @@ const sql = `
                     style={{
                       margin: 0,
                       fontSize: '0.88rem',
-                      color: '#cbd5e1',
+                      color: palette.textSecondary,
                       lineHeight: 1.45,
                     }}
                   >
@@ -2639,13 +4087,13 @@ const sql = `
                   </p>
                 </div>
 
-                {/* Quick Search Buttons */}
                 <div
                   style={{
                     width: '100%',
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                     gap: 10,
+                    alignItems: 'stretch',
                   }}
                 >
                   {QUICK_SEARCH_BUTTONS.map((btn) => (
@@ -2658,17 +4106,24 @@ const sql = `
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: 8,
-                        padding: '12px 14px',
+                        minHeight: 54,
+                        width: '100%',
+                        padding: '10px 12px',
                         borderRadius: 10,
-                        border: '1px solid #334155',
-                        backgroundColor: '#090b10',
-                        color: '#facc15',
+                        border: `1.5px solid ${palette.borderStark}`,
+                        backgroundColor: palette.surfaceBg,
+                        color: palette.isLight ? palette.textPrimary : '#facc15',
                         fontWeight: 800,
-                        fontSize: '0.9rem',
+                        fontSize: '0.86rem',
+                        lineHeight: 1.2,
+                        textAlign: 'center',
                         cursor: 'pointer',
+                        boxSizing: 'border-box',
                       }}
                     >
-                      <span aria-hidden="true">{btn.icon}</span>
+                      <span aria-hidden="true" style={{ flexShrink: 0 }}>
+                        {btn.icon}
+                      </span>
                       <span>{btn.label}</span>
                     </button>
                   ))}
@@ -2679,14 +4134,14 @@ const sql = `
                     margin: '2px 0 0',
                     fontSize: '0.82rem',
                     fontStyle: 'italic',
-                    color: '#94a3b8',
+                    color: palette.textMuted,
                   }}
                 >
-                  {dictExtra.emptySub || 'Or click an icon below for more features!'}
+                  {dictExtra.emptySub ||
+                    'Or click an icon below for more features!'}
                 </p>
               </div>
             ) : (
-              /* Compact Preview Rows + Expandable Full Detail Card */
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div
                   style={{
@@ -2695,7 +4150,7 @@ const sql = `
                     alignItems: 'center',
                     gap: 8,
                     fontSize: '0.78rem',
-                    color: '#94a3b8',
+                    color: palette.textMuted,
                   }}
                 >
                   <span>
@@ -2713,15 +4168,16 @@ const sql = `
                 {dbSearchResults.length === 0 && !isSearchingDb ? (
                   <div
                     style={{
-                      backgroundColor: '#0b0d12',
-                      border: '1px solid #262b36',
+                      backgroundColor: palette.surfaceBg,
+                      border: `1px solid ${palette.borderSubtle}`,
                       borderRadius: 10,
                       padding: 16,
                       textAlign: 'center',
-                      color: '#cbd5e1',
+                      color: palette.textSecondary,
                     }}
                   >
-                    No database matches found for <strong>{trimmedQuery}</strong>.
+                    No database matches found for{' '}
+                    <strong>{trimmedQuery}</strong>.
                   </div>
                 ) : (
                   dbSearchResults.map((item) => {
@@ -2736,11 +4192,11 @@ const sql = `
                       <div
                         key={item.id}
                         style={{
-                          backgroundColor: '#0b0d12',
+                          backgroundColor: palette.surfaceBg,
                           border: isExpanded
-                            ? '1.5px solid #eab308'
-                            : '1px solid #262b36',
-                          borderLeft: '4px solid #eab308',
+                            ? `2px solid ${palette.borderStark}`
+                            : `1px solid ${palette.borderSubtle}`,
+                          borderLeft: `4px solid ${palette.borderStark}`,
                           borderRadius: 10,
                           padding: 12,
                           display: 'flex',
@@ -2748,7 +4204,6 @@ const sql = `
                           gap: 10,
                         }}
                       >
-                        {/* Compact Preview Row */}
                         <div
                           role="button"
                           tabIndex={0}
@@ -2777,9 +4232,9 @@ const sql = `
                                 height: 48,
                                 objectFit: 'cover',
                                 borderRadius: 8,
-                                border: '1px solid #27272a',
+                                border: `1px solid ${palette.borderStark}`,
                                 flexShrink: 0,
-                                backgroundColor: '#18181b',
+                                backgroundColor: palette.steelBg,
                               }}
                             />
                           )}
@@ -2795,7 +4250,7 @@ const sql = `
                             >
                               <strong
                                 style={{
-                                  color: '#f8fafc',
+                                  color: palette.textPrimary,
                                   fontSize: '0.95rem',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
@@ -2810,8 +4265,15 @@ const sql = `
                                   fontWeight: 800,
                                   padding: '2px 8px',
                                   borderRadius: 999,
-                                  backgroundColor: 'rgba(234, 179, 8, 0.16)',
-                                  color: '#facc15',
+                                  backgroundColor: palette.isLight
+                                    ? palette.accentBadgeBlue
+                                    : 'rgba(234, 179, 8, 0.16)',
+                                  color: palette.isLight
+                                    ? palette.badgeTextOnBlue
+                                    : '#facc15',
+                                  border: palette.isLight
+                                    ? `1px solid ${palette.borderStark}`
+                                    : 'none',
                                   flexShrink: 0,
                                 }}
                               >
@@ -2824,7 +4286,7 @@ const sql = `
                                 style={{
                                   marginTop: 2,
                                   fontSize: '0.8rem',
-                                  color: '#cbd5e1',
+                                  color: palette.textSecondary,
                                 }}
                               >
                                 {item.previewLines.join(' • ')}
@@ -2833,12 +4295,11 @@ const sql = `
                           </div>
                         </div>
 
-                        {/* Full Expanded Detail Card */}
                         {isExpanded && (
                           <div
                             style={{
                               paddingTop: 10,
-                              borderTop: '1px solid #1e2430',
+                              borderTop: `1px solid ${palette.borderSubtle}`,
                               display: 'flex',
                               flexDirection: 'column',
                               gap: 10,
@@ -2849,10 +4310,10 @@ const sql = `
                                 style={{
                                   display: 'flex',
                                   justifyContent: 'center',
-                                  backgroundColor: '#090b10',
+                                  backgroundColor: palette.elevatedBg,
                                   borderRadius: 10,
                                   padding: 8,
-                                  border: '1px solid #1e2430',
+                                  border: `1px solid ${palette.borderSubtle}`,
                                 }}
                               >
                                 <img
@@ -2868,7 +4329,6 @@ const sql = `
                               </div>
                             )}
 
-                            {/* Email button ONLY for Leadership */}
                             {isLeadership && item.email && (
                               <a
                                 href={`mailto:${item.email}`}
@@ -2878,8 +4338,9 @@ const sql = `
                                   textAlign: 'center',
                                   padding: '10px 14px',
                                   borderRadius: 8,
-                                  backgroundColor: '#eab308',
+                                  backgroundColor: palette.accentAmber,
                                   color: '#050608',
+                                  border: `1.5px solid ${palette.borderStark}`,
                                   fontWeight: 800,
                                   fontSize: '0.86rem',
                                   textDecoration: 'none',
@@ -2889,11 +4350,10 @@ const sql = `
                               </a>
                             )}
 
-                            {/* All Detail Lines */}
                             <div
                               style={{
-                                backgroundColor: '#141418',
-                                border: '1px solid #27272a',
+                                backgroundColor: palette.elevatedBg,
+                                border: `1px solid ${palette.borderSubtle}`,
                                 borderRadius: 8,
                                 padding: 10,
                                 display: 'flex',
@@ -2904,21 +4364,23 @@ const sql = `
                               {item.detailLines.map((line, i) => (
                                 <div
                                   key={i}
-                                  style={{ fontSize: '0.82rem', color: '#e2e8f0' }}
+                                  style={{
+                                    fontSize: '0.82rem',
+                                    color: palette.textSecondary,
+                                  }}
                                 >
                                   {line}
                                 </div>
                               ))}
                             </div>
 
-                            {/* Vehicle-only Disclaimer + Full-Width Log VSA Button */}
                             {isVehicle && (
                               <>
                                 <p
                                   style={{
                                     margin: 0,
                                     fontSize: '0.78rem',
-                                    color: '#94a3b8',
+                                    color: palette.textMuted,
                                     lineHeight: 1.4,
                                   }}
                                 >
@@ -2935,8 +4397,8 @@ const sql = `
                                     width: '100%',
                                     padding: '10px 14px',
                                     borderRadius: 8,
-                                    border: 'none',
-                                    backgroundColor: '#eab308',
+                                    border: `1.5px solid ${palette.borderStark}`,
+                                    backgroundColor: palette.accentAmber,
                                     color: '#050608',
                                     fontSize: '0.86rem',
                                     fontWeight: 800,
@@ -2948,7 +4410,6 @@ const sql = `
                               </>
                             )}
 
-                            {/* Employee / Leadership Profile Conditional Notice or Full-Width View Profile Button */}
                             {isPerson &&
                               (item.hasProfile ? (
                                 <button
@@ -2958,8 +4419,8 @@ const sql = `
                                     width: '100%',
                                     padding: '10px 14px',
                                     borderRadius: 8,
-                                    border: 'none',
-                                    backgroundColor: '#eab308',
+                                    border: `1.5px solid ${palette.borderStark}`,
+                                    backgroundColor: palette.accentAmber,
                                     color: '#050608',
                                     fontSize: '0.86rem',
                                     fontWeight: 800,
@@ -2972,16 +4433,16 @@ const sql = `
                                 <div
                                   style={{
                                     fontSize: '0.82rem',
-                                    color: '#cbd5e1',
+                                    color: palette.textSecondary,
                                     fontStyle: 'italic',
                                     textAlign: 'center',
                                   }}
                                 >
-                                  This slacker hasn&apos;t created their profile yet 🤪
+                                  This slacker hasn&apos;t created their profile
+                                  yet 🤪
                                 </div>
                               ))}
 
-                            {/* Feedback Button (always present, matching width) */}
                             <button
                               type="button"
                               onClick={() => openFeedbackMailto(item.title)}
@@ -2989,9 +4450,9 @@ const sql = `
                                 width: '100%',
                                 padding: '10px 14px',
                                 borderRadius: 8,
-                                border: '1px solid #475569',
-                                backgroundColor: '#090b10',
-                                color: '#f8fafc',
+                                border: `1.5px solid ${palette.borderStark}`,
+                                backgroundColor: palette.steelBg,
+                                color: palette.textPrimary,
                                 fontSize: '0.86rem',
                                 fontWeight: 700,
                                 cursor: 'pointer',
@@ -3014,81 +4475,1713 @@ const sql = `
         {activeTab === 'vsa_entry' && (
           <VsaTabSection
             lang={lang}
-            defaultEmployeeId={currentUser?.employeeId || currentUser?.username || ''}
+            defaultEmployeeId={
+              currentUser?.employeeId || currentUser?.username || ''
+            }
           />
         )}
 
         {/* Info Tabs */}
         {activeTab === 'info' && <InfoTabsSection lang={lang} />}
 
-        {/* Debrief Dilemma Tab */}
+        {/* Game 1: Debrief Dilemma */}
         {activeTab === 'debrief' && (
-          <>
-            <HtmlBlock html={debrief.general} />
-            <HtmlBlock html={debrief.layout} />
-            <HtmlBlock html={debrief.induct} />
-            <HtmlBlock html={debrief.labels} />
-            <HtmlBlock html={debrief.receive} />
-            <HtmlBlock html={debrief.scrub} />
-          </>
-        )}
-
-        {/* Game Tabs */}
-        {(activeTab === 'safari' ||
-          activeTab === 'cart' ||
-          activeTab === 'tetris') && (
           <div
             style={{
-              backgroundColor: '#0b0d12',
-              border: '1px solid #262b36',
-              borderRadius: 10,
+              backgroundColor: palette.surfaceBg,
+              border: `1.5px solid ${palette.borderStark}`,
+              borderRadius: 12,
               padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
             }}
           >
-            <h3 style={{ margin: '0 0 8px 0', color: '#ccff00' }}>
-              {mainTabs.find((tab) => tab.id === activeTab)?.title}
-            </h3>
-            <DatabaseBridgePanel />
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <h3 style={{ margin: 0, color: palette.textPrimary }}>
+                🚨 Debrief Dilemma
+              </h3>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  backgroundColor: palette.accentAmber,
+                  color: '#050608',
+                  border: `1px solid ${palette.borderStark}`,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                }}
+              >
+                Score: {debriefScore}
+              </span>
+            </div>
+
+            <p style={{ margin: 0, color: palette.textSecondary, fontSize: '0.92rem' }}>
+              {activeScenario.prompt}
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {activeScenario.options.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    if (opt.ok) {
+                      setDebriefScore((s) => s + opt.points);
+                    }
+                    setDebriefFeedback(opt.feedback);
+                  }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: `1.5px solid ${palette.borderStark}`,
+                    backgroundColor: palette.elevatedBg,
+                    color: palette.textPrimary,
+                    fontWeight: 700,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {debriefFeedback && (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 8,
+                  backgroundColor: palette.steelBg,
+                  color: palette.textPrimary,
+                  fontSize: '0.84rem',
+                }}
+              >
+                {debriefFeedback}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setDebriefStep((s) => s + 1);
+                setDebriefFeedback(null);
+              }}
+              style={{
+                alignSelf: 'flex-start',
+                padding: '8px 14px',
+                borderRadius: 8,
+                border: `1.5px solid ${palette.borderStark}`,
+                backgroundColor: palette.accentAmber,
+                color: '#050608',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              Next Scenario →
+            </button>
+          </div>
+        )}
+
+        {/* Game 2: DYR7 Safari */}
+        {activeTab === 'safari' && (
+          <div
+            style={{
+              backgroundColor: palette.surfaceBg,
+              border: `1.5px solid ${palette.borderStark}`,
+              borderRadius: 12,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <h3 style={{ margin: 0, color: palette.textPrimary }}>
+                🦒 DYR7 Safari
+              </h3>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  backgroundColor: palette.accentAmber,
+                  color: '#050608',
+                  border: `1px solid ${palette.borderStark}`,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                }}
+              >
+                Points: {safariScore}
+              </span>
+            </div>
+            <p style={{ margin: 0, color: palette.textSecondary, fontSize: '0.88rem' }}>
+              Spot launchpad &amp; RTS floor sightings around DYR7 to rack up points.
+            </p>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: 10,
+              }}
+            >
+              {SAFARI_SPOTTINGS.map((spot) => {
+                const found = spottedIds.includes(spot.name);
+                return (
+                  <button
+                    key={spot.name}
+                    type="button"
+                    disabled={found}
+                    onClick={() => {
+                      setSpottedIds((prev) => [...prev, spot.name]);
+                      setSafariScore((s) => s + spot.points);
+                    }}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      border: `1.5px solid ${palette.borderStark}`,
+                      backgroundColor: found ? palette.steelBg : palette.elevatedBg,
+                      color: palette.textPrimary,
+                      fontWeight: 800,
+                      textAlign: 'left',
+                      cursor: found ? 'default' : 'pointer',
+                      opacity: found ? 0.75 : 1,
+                    }}
+                  >
+                    <div>{spot.name}</div>
+                    <div style={{ fontSize: '0.76rem', color: palette.textMuted, marginTop: 4 }}>
+                      {found ? `✓ Spotted (+${spot.points})` : `${spot.tag} • +${spot.points} pts`}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Game 3: SWA is Here! */}
+        {activeTab === 'cart' && (
+          <div
+            style={{
+              backgroundColor: palette.surfaceBg,
+              border: `1.5px solid ${palette.borderStark}`,
+              borderRadius: 12,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <h3 style={{ margin: 0, color: palette.textPrimary }}>
+                📦 SWA is Here!
+              </h3>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  backgroundColor: palette.accentBadgeBlue,
+                  color: palette.badgeTextOnBlue,
+                  border: `1px solid ${palette.borderStark}`,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                }}
+              >
+                Sorted: {swaPalletsSorted}
+              </span>
+            </div>
+            <p style={{ margin: 0, color: palette.textSecondary, fontSize: '0.88rem' }}>
+              Select the staging lane and route incoming SWA / missort parcels before the cart backs up.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(['SWA', 'MISSORT'] as const).map((zone) => (
+                <button
+                  key={zone}
+                  type="button"
+                  onClick={() => setSwaTargetZone(zone)}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: 8,
+                    border: `1.5px solid ${palette.borderStark}`,
+                    backgroundColor:
+                      swaTargetZone === zone ? palette.accentAmber : palette.steelBg,
+                    color: swaTargetZone === zone ? '#050608' : palette.textPrimary,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Lane: {zone}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSwaPalletsSorted((n) => n + 1)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${palette.borderStark}`,
+                  backgroundColor: '#22c55e',
+                  color: '#050608',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                Stage to {swaTargetZone} (+1)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Game 4: Tetris is Not a Verb! */}
+        {activeTab === 'tetris' && (
+          <div
+            style={{
+              backgroundColor: palette.surfaceBg,
+              border: `1.5px solid ${palette.borderStark}`,
+              borderRadius: 12,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <h3 style={{ margin: 0, color: palette.textPrimary }}>
+                🧱 Tetris is Not a Verb!
+              </h3>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  backgroundColor: palette.accentAmber,
+                  color: '#050608',
+                  border: `1px solid ${palette.borderStark}`,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                }}
+              >
+                Clean Stacks: {tetrisClears}
+              </span>
+            </div>
+            <p style={{ margin: 0, color: palette.textSecondary, fontSize: '0.88rem' }}>
+              Build sturdy, label-out stacks without crushing fragile boxes or forcing impossible shapes.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setTetrisClears((c) => c + 1)}
+                style={{
+                  padding: '9px 14px',
+                  borderRadius: 8,
+                  border: `1.5px solid ${palette.borderStark}`,
+                  backgroundColor: palette.accentAmber,
+                  color: '#050608',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Complete Clean Stack (+1)
+              </button>
+            </div>
+            <input
+              type="text"
+              value={tetrisNotes}
+              onChange={(e) => setTetrisNotes(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: `1px solid ${palette.borderStark}`,
+                backgroundColor: palette.inputBg,
+                color: palette.textPrimary,
+                fontSize: '0.85rem',
+                boxSizing: 'border-box',
+              }}
+            />
           </div>
         )}
       </main>
 
-      {/* Sticky Footer */}
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 740,
-          margin: '0 auto',
-          padding: '0 12px 12px',
-          position: 'sticky',
-          bottom: 0,
-          zIndex: 900,
+      {/* Footer */}
+      <AppFooter
+        lang={lang}
+        activeTab={footerTab}
+        proxyOperational={proxyOperational}
+        versionLabel="v1.0.0"
+        onSelectTab={(tab) => {
+          setFooterTab(tab);
+          if (tab === 'settings') setIsSettingsOpen(true);
         }}
-      >
-        <AppFooter
-          lang={lang}
-          activeTab={footerTab}
-          proxyOperational={proxyOperational}
-          versionLabel="v1.0.0"
-          onSelectTab={(tab) => {
-            setFooterTab(tab);
-            if (tab === 'settings') setIsSettingsOpen(true);
-          }}
-          onGoHome={handleGoHome}
-          onOpenAddVehicleModal={() => setActiveTab('vsa_entry')}
-          onOpenViewProfileModal={() =>
-            handleGetProfile(
-              currentUser?.employeeId || currentUser?.username || 'xmelinqu'
-            )
-          }
-          onOpenLeaderboardModal={() => setIsLeaderboardOpen(true)}
-          onOpenDownloadModal={() => setActiveInfoModal('download')}
-          onOpenDbModal={() => setActiveInfoModal('db')}
-          onOpenAttributionsModal={() => setActiveInfoModal('attributions')}
-        />
-      </div>
+        onGoHome={handleGoHome}
+        onOpenAddVehicleModal={() => setActiveTab('vsa_entry')}
+        onOpenViewProfileModal={() =>
+          handleGetProfile(
+            currentUser?.employeeId || currentUser?.username || 'xmelinqu'
+          )
+        }
+        onOpenLeaderboardModal={() => setIsLeaderboardOpen(true)}
+        onOpenDownloadModal={() => setActiveInfoModal('download')}
+        onOpenDbModal={() => {
+          setActiveInfoModal('db');
+          void runRandomDbQuery(selectedRandomTableKey, false);
+        }}
+        onOpenAttributionsModal={() => setActiveInfoModal('attributions')}
+      />
 
-      {/* Login / Create Account Modal (loginModal) */}
+      {/* Notifications Modal */}
+      {isNotificationsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notifications"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsNotificationsOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10004,
+            backgroundColor: 'rgba(0,0,0,0.84)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 460,
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              backgroundColor: palette.surfaceBg,
+              color: palette.textPrimary,
+              border: `2px solid ${palette.borderStark}`,
+              borderRadius: 12,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              boxSizing: 'border-box',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <h3 style={{ margin: 0, color: '#eab308', fontWeight: 900 }}>
+                Notifications
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsNotificationsOpen(false)}
+                style={{
+                  background: palette.steelBg,
+                  color: palette.textPrimary,
+                  border: `1px solid ${palette.borderStark}`,
+                  borderRadius: 8,
+                  padding: '4px 10px',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {isAdminUser && (
+              <div
+                style={{
+                  backgroundColor: palette.elevatedBg,
+                  border: `1px solid ${palette.borderSubtle}`,
+                  borderRadius: 10,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    placeholder="Alert, Scheduled Maintenance, Etc"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${palette.borderStark}`,
+                      backgroundColor: palette.inputBg,
+                      color: palette.textPrimary,
+                      fontSize: '0.84rem',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isSendingBroadcast}
+                    onClick={() => {
+                      void handleSendAdminBroadcast();
+                    }}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: 8,
+                      border: `1.5px solid ${palette.borderStark}`,
+                      backgroundColor: palette.accentAmber,
+                      color: '#050608',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {isSendingBroadcast ? '...' : 'Send'}
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={broadcastBody}
+                  onChange={(e) => setBroadcastBody(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSendAdminBroadcast();
+                    }
+                  }}
+                  placeholder="Admin Broadcast Input"
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: `1px solid ${palette.borderStark}`,
+                    backgroundColor: palette.inputBg,
+                    color: palette.textPrimary,
+                    fontSize: '0.84rem',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                disabled={isUpdatingNotifications}
+                onClick={() => {
+                  void handleMarkAllNotificationsRead();
+                }}
+                style={{
+                  flex: 1,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  border: `1px solid ${palette.borderStark}`,
+                  backgroundColor: palette.elevatedBg,
+                  color: '#22c55e',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                }}
+              >
+                ✓ Mark All as Read
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingNotifications}
+                onClick={() => {
+                  void handleClearAllNotifications();
+                }}
+                style={{
+                  flex: 1,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  border: `1px solid ${palette.borderStark}`,
+                  backgroundColor: palette.elevatedBg,
+                  color: '#ef4444',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                }}
+              >
+                🗑 Clear All
+              </button>
+            </div>
+
+            {notificationError && (
+              <div style={{ color: '#f87171', fontSize: '0.8rem' }}>
+                {notificationError}
+              </div>
+            )}
+
+            {isLoadingNotifications ? (
+              <div style={{ fontSize: '0.82rem', color: palette.textMuted }}>
+                Loading notifications...
+              </div>
+            ) : notifications.length === 0 ? (
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 8,
+                  backgroundColor: palette.elevatedBg,
+                  color: palette.textMuted,
+                  fontSize: '0.84rem',
+                  textAlign: 'center',
+                }}
+              >
+                No notifications right now.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {notifications.map((item) => {
+                  const isUnread =
+                    item.is_unread === 1 || item.is_unread === true;
+                  const metaLine = [
+                    item.actor_name,
+                    formatNotifTimestamp(item.created_at),
+                  ]
+                    .filter(Boolean)
+                    .join(' • ');
+                  const tr = notifTranslations[item.notification_id];
+
+                  return (
+                    <div
+                      key={item.notification_id}
+                      onClick={() => {
+                        void handleNotificationRowClick(item);
+                      }}
+                      style={{
+                        backgroundColor: palette.elevatedBg,
+                        border: `1px solid ${isUnread ? '#eab308' : palette.borderSubtle}`,
+                        borderRadius: 10,
+                        padding: 10,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'baseline',
+                            gap: 8,
+                          }}
+                        >
+                          <strong
+                            style={{
+                              fontSize: '0.86rem',
+                              color: isUnread ? '#facc15' : palette.textPrimary,
+                            }}
+                          >
+                            {isUnread ? '• ' : ''}
+                            {tr ? tr.title : item.title}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              color: palette.textMuted,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {metaLine}
+                          </span>
+                        </div>
+                        {(tr ? tr.body : item.body) && (
+                          <div
+                            style={{
+                              marginTop: 4,
+                              fontSize: '0.8rem',
+                              color: palette.textSecondary,
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            {tr ? tr.body : item.body}
+                          </div>
+                        )}
+                      </div>
+
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          alignItems: 'center',
+                        }}
+                      >
+                        {lang !== 'en' && (
+                          <button
+                            type="button"
+                            title="Translate notification"
+                            onClick={(e) => {
+                              void handleTranslateNotificationRow(e, item);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#38bdf8',
+                              fontWeight: 700,
+                              fontSize: '0.72rem',
+                              cursor: 'pointer',
+                              padding: 2,
+                            }}
+                          >
+                            {translatingNotifId === item.notification_id
+                              ? '...'
+                              : tr
+                                ? 'Orig'
+                                : '🌐'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title="Mark as read"
+                          onClick={() => {
+                            void handleMarkSingleNotificationRead(
+                              item.notification_id
+                            );
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#22c55e',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                            padding: 2,
+                          }}
+                        >
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete notification"
+                          onClick={() => {
+                            void handleDeleteSingleNotification(
+                              item.notification_id
+                            );
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#ef4444',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                            padding: 2,
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Docked Interactive Query Explorer inside Database Preview Modal */}
+      {activeInfoModal === 'db' && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 16,
+            right: 16,
+            zIndex: 10001,
+            width: isRandomQueryExpanded ? 'min(430px, calc(100vw - 32px))' : 'auto',
+            maxHeight: isRandomQueryExpanded ? '44vh' : 'auto',
+            overflowY: isRandomQueryExpanded ? 'auto' : 'visible',
+            backgroundColor: '#0b0e14',
+            color: '#f8fafc',
+            border: '1.5px solid #eab308',
+            borderRadius: 12,
+            padding: 10,
+            boxShadow: '0 10px 28px rgba(0,0,0,0.65)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setIsRandomQueryExpanded((prev) => !prev)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#facc15',
+                fontWeight: 800,
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+                padding: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <span>{isRandomQueryExpanded ? '▾' : '▸'}</span>
+              <span>Live Sample Query — {randomQueryLabel}</span>
+            </button>
+
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                disabled={isRunningRandomQuery}
+                onClick={() => {
+                  void runRandomDbQuery(selectedRandomTableKey, false);
+                }}
+                style={{
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  border: '1px solid #3f3f46',
+                  backgroundColor: '#18181b',
+                  color: '#f8fafc',
+                  fontWeight: 700,
+                  fontSize: '0.72rem',
+                  cursor: 'pointer',
+                }}
+              >
+                {isRunningRandomQuery ? '...' : 'Run'}
+              </button>
+              <button
+                type="button"
+                disabled={isRunningRandomQuery}
+                onClick={() => {
+                  void runRandomDbQuery(undefined, true);
+                }}
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: 6,
+                  border: 'none',
+                  backgroundColor: '#eab308',
+                  color: '#050608',
+                  fontWeight: 800,
+                  fontSize: '0.72rem',
+                  cursor: 'pointer',
+                }}
+              >
+                🎲 Random
+              </button>
+            </div>
+          </div>
+
+          {isRandomQueryExpanded && (
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {RANDOM_DB_QUERIES.map((q) => {
+                  const active = selectedRandomTableKey === q.key;
+                  return (
+                    <button
+                      key={q.key}
+                      type="button"
+                      onClick={() => {
+                        void runRandomDbQuery(q.key, false);
+                      }}
+                      style={{
+                        padding: '3px 7px',
+                        borderRadius: 6,
+                        border: active ? '1px solid #eab308' : '1px solid #27272a',
+                        backgroundColor: active ? 'rgba(234,179,8,0.18)' : '#141418',
+                        color: active ? '#fde047' : '#cbd5e1',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {q.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {randomQuerySql && (
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 6,
+                    borderRadius: 6,
+                    backgroundColor: '#141418',
+                    color: '#93c5fd',
+                    fontSize: '0.68rem',
+                    overflowX: 'auto',
+                  }}
+                >
+                  {randomQuerySql}
+                </pre>
+              )}
+
+              {randomQueryError ? (
+                <div style={{ color: '#f87171', fontSize: '0.76rem', fontWeight: 700 }}>
+                  {randomQueryError}
+                </div>
+              ) : randomQueryRows.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {randomQueryRows.map((r, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        backgroundColor: '#141418',
+                        border: '1px solid #27272a',
+                        fontSize: '0.72rem',
+                        color: '#e2e8f0',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {Object.entries(r)
+                        .filter(([, v]) => v !== null && v !== undefined && String(v) !== '')
+                        .map(([k, v]) => `${k}: ${String(v)}`)
+                        .join(' • ')}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                  {isRunningRandomQuery ? 'Fetching rows...' : 'No rows returned.'}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Team Gallery Modal */}
+      {isGalleryOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Team Gallery"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsGalleryOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10004,
+            backgroundColor: 'rgba(0,0,0,0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              backgroundColor: palette.surfaceBg,
+              color: palette.textPrimary,
+              border: `2px solid ${palette.borderStark}`,
+              borderRadius: 12,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>🖼️ Launchpad Gallery</h3>
+              <button
+                type="button"
+                onClick={() => setIsGalleryOpen(false)}
+                style={{
+                  background: palette.steelBg,
+                  color: palette.textPrimary,
+                  border: `1px solid ${palette.borderStark}`,
+                  borderRadius: 8,
+                  padding: '4px 10px',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            {GALLERY_ITEMS.map((g) => (
+              <div
+                key={g.title}
+                style={{
+                  backgroundColor: palette.elevatedBg,
+                  border: `1px solid ${palette.borderSubtle}`,
+                  borderRadius: 10,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <img
+                  src={g.url}
+                  alt={g.title}
+                  style={{
+                    width: '100%',
+                    height: 170,
+                    objectFit: 'cover',
+                    borderRadius: 8,
+                    border: `1px solid ${palette.borderStark}`,
+                  }}
+                />
+                <strong style={{ fontSize: '0.9rem' }}>{g.title}</strong>
+                <span style={{ fontSize: '0.78rem', color: palette.textMuted }}>{g.caption}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* RTS TEAM CHAT MODAL */}
+      {isChatOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="RTS Team Chat"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsChatOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10004,
+            backgroundColor: 'rgba(0,0,0,0.84)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 450,
+              backgroundColor: '#0d0e11',
+              color: '#f4f4f5',
+              border: '1px solid #27272a',
+              borderRadius: 16,
+              padding: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              boxSizing: 'border-box',
+            }}
+          >
+            {/* Header + Caution Stripe */}
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: '1.05rem',
+                    fontWeight: 900,
+                    letterSpacing: '0.06em',
+                    color: '#ffffff',
+                  }}
+                >
+                  RTS TEAM CHAT
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsChatOpen(false)}
+                  aria-label="Close chat"
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: '50%',
+                    border: '1px solid #71717a',
+                    backgroundColor: 'transparent',
+                    color: '#e4e4e7',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  height: 8,
+                  borderRadius: 999,
+                  background:
+                    'repeating-linear-gradient(-45deg, #d9f99d, #d9f99d 8px, #27272a 8px, #27272a 16px)',
+                }}
+              />
+            </div>
+
+            {!hasChatAccess ? (
+              /* Access Denied Screen + Login Icon Trigger */
+              <div
+                style={{
+                  backgroundColor: '#050608',
+                  border: '1px solid #18181b',
+                  borderRadius: 12,
+                  minHeight: 370,
+                  padding: 18,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <span
+                    style={{
+                      color: '#f59e0b',
+                      fontSize: '0.88rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Access Denied - Log in or Create an Account
+                  </span>
+                  <button
+                    type="button"
+                    title="Log in or Create an Account"
+                    onClick={() => {
+                      setIsChatOpen(false);
+                      setAuthTab('login');
+                      setIsLoginModalOpen(true);
+                    }}
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: '50%',
+                      border: '2px solid #f59e0b',
+                      backgroundColor: 'transparent',
+                      color: '#f59e0b',
+                      fontSize: '1.05rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    👤
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Group / Private Message Switch + Clear Chat */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        color: '#f59e0b',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="rtsChatTab"
+                        checked={!isDM}
+                        onChange={() => {
+                          void handleChatTabSwitch('GROUP');
+                        }}
+                      />
+                      GROUP CHAT
+                    </label>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        color: '#f59e0b',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="rtsChatTab"
+                        checked={isDM}
+                        onChange={() => {
+                          void handleChatTabSwitch('DM');
+                        }}
+                      />
+                      PRIVATE MESSAGE
+                    </label>
+                  </div>
+
+                  {isDM && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleClearPrivateConversation();
+                      }}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #c2410c',
+                        backgroundColor: 'rgba(124, 45, 18, 0.25)',
+                        color: '#fb923c',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {t.chatBtnClear || 'Clear Chat'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Teammate Dropdown (Strictly T1 Roles + Talha, Ashif, Richard) */}
+                {isDM && (
+                  <select
+                    value={activeDMUser}
+                    onChange={(e) => {
+                      void handleSelectDMTeammate(e.target.value);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #3f3f46',
+                      backgroundColor: '#18181b',
+                      color: activeDMUser ? '#f4f4f5' : '#a1a1aa',
+                      fontSize: '0.84rem',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    <option value="">Messaging with....</option>
+                    {teammates.map((emp) => (
+                      <option key={emp.EmployeeID} value={emp.EmployeeID}>
+                        {emp.Name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {/* Chat Log Window */}
+                {activeChatMsgs.length === 0 ? (
+                  <div
+                    style={{
+                      fontFamily: 'system-ui,-apple-system,sans-serif',
+                      height: 295,
+                      background: '#121316',
+                      border: '1px solid #27272a',
+                      borderRadius: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#94a3b8',
+                      textAlign: 'center',
+                      padding: 20,
+                      fontSize: 12,
+                    }}
+                  >
+                    {currentChatLabels.empty}
+                  </div>
+                ) : (
+                  <div
+                    id="chatLogBox"
+                    style={{
+                      fontFamily: 'system-ui, -apple-system, sans-serif',
+                      background:
+                        'radial-gradient(circle at 50% 0%, rgba(217, 249, 157, 0.05) 0%, #111215 70%)',
+                      border: '1px solid #27272a',
+                      borderRadius: 12,
+                      padding: 12,
+                      height: 295,
+                      overflowY: 'auto',
+                      overscrollBehavior: 'contain',
+                      scrollBehavior: 'smooth',
+                      display: 'flex',
+                      flexDirection: 'column-reverse',
+                      gap: 12,
+                    }}
+                  >
+                    {activeChatMsgs
+                      .slice()
+                      .reverse()
+                      .map((msg) => {
+                        const senderId = String(msg.sender_id || '')
+                          .trim()
+                          .toLowerCase();
+                        const isMe =
+                          senderId === activeActorId && activeActorId !== '';
+                        const displaySender =
+                          msg.sender_name || msg.sender_id || 'RTS Associate';
+                        const initial = displaySender.charAt(0).toUpperCase();
+                        const rawText = msg.message || '';
+                        const cacheKey =
+                          (isDM ? 'dm_' : 'grp_') +
+                          (msg.id || rawText.slice(0, 20));
+                        const cachedEntry =
+                          chatTranslations[cacheKey]?.lang === lang
+                            ? chatTranslations[cacheKey]
+                            : null;
+                        const shownText = cachedEntry
+                          ? cachedEntry.text
+                          : rawText;
+
+                        if (isMe) {
+                          return (
+                            <div
+                              key={msg.id}
+                              style={{
+                                alignSelf: 'flex-end',
+                                maxWidth: '82%',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'flex-end',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  color: '#71717a',
+                                  marginBottom: 3,
+                                  paddingRight: 4,
+                                }}
+                              >
+                                {currentChatLabels.you} • {msg.msg_time || ''}
+                              </div>
+                              <div
+                                style={{
+                                  background:
+                                    'linear-gradient(135deg, #36451e 0%, #2b3618 100%)',
+                                  border: '1px solid #65a30d',
+                                  borderLeft: '5px solid #d9f99d',
+                                  color: '#f4f4f5',
+                                  padding: '8px 12px 6px 12px',
+                                  borderRadius: '10px 10px 4px 10px',
+                                  boxShadow: '0 2px 8px rgba(0,0,0,0.35)',
+                                  fontSize: 13,
+                                  lineHeight: 1.35,
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                <div
+                                  dangerouslySetInnerHTML={{ __html: rawText }}
+                                />
+                                <div
+                                  style={{
+                                    textAlign: 'right',
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    color: '#bef264',
+                                    marginTop: 2,
+                                    letterSpacing: -1,
+                                  }}
+                                >
+                                  ✓✓
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={msg.id}
+                            style={{
+                              alignSelf: 'flex-start',
+                              maxWidth: '86%',
+                              display: 'flex',
+                              alignItems: 'flex-end',
+                              gap: 8,
+                            }}
+                          >
+                            {msg.avatar_url ? (
+                              <img
+                                src={msg.avatar_url}
+                                alt={displaySender}
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: '50%',
+                                  objectFit: 'cover',
+                                  border: '1.5px solid #3f3f46',
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: '50%',
+                                  background: '#27272a',
+                                  border: '1.5px solid #52525b',
+                                  color: '#e4e4e7',
+                                  fontSize: 12,
+                                  fontWeight: 800,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {initial}
+                              </div>
+                            )}
+
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  marginBottom: 3,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    color: '#d4d4d8',
+                                  }}
+                                >
+                                  {displaySender}
+                                </span>
+                                {senderId && (
+                                  <span
+                                    style={{
+                                      background: '#27272a',
+                                      border: '1px solid #3f3f46',
+                                      color: '#bef264',
+                                      fontFamily: 'monospace',
+                                      fontSize: 9,
+                                      fontWeight: 700,
+                                      padding: '1px 6px',
+                                      borderRadius: 999,
+                                    }}
+                                  >
+                                    {senderId}
+                                  </span>
+                                )}
+                                <span style={{ fontSize: 10, color: '#71717a' }}>
+                                  {msg.msg_time || ''}
+                                </span>
+                              </div>
+                              <div
+                                style={{
+                                  background: '#1e2025',
+                                  border: '1px solid #2e3138',
+                                  color: '#f4f4f5',
+                                  padding: '8px 12px',
+                                  borderRadius: '10px 10px 10px 4px',
+                                  boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
+                                  fontSize: 13,
+                                  lineHeight: 1.35,
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                <span
+                                  dangerouslySetInnerHTML={{ __html: shownText }}
+                                />
+                                {cachedEntry && (
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      color: '#38bdf8',
+                                      fontWeight: 700,
+                                      marginLeft: 4,
+                                    }}
+                                  >
+                                    🌐
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Translate & Last Message X Row */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    disabled={isTranslatingChat}
+                    onClick={() => {
+                      void handleTranslateChatMessages();
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #059669',
+                      backgroundColor: 'rgba(6, 78, 59, 0.25)',
+                      color: '#34d399',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {isTranslatingChat
+                      ? '...'
+                      : hasActiveChatTranslations
+                        ? t.showOriginalBtn || '🌐 Original'
+                        : '🌐 Translate'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleUnsendMyLastMessage();
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #c2410c',
+                      backgroundColor: 'rgba(124, 45, 18, 0.25)',
+                      color: '#fb923c',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {t.chatLastMsg || 'Last Message ✕'}
+                  </button>
+                </div>
+
+                {/* Camera File Picker Drawer */}
+                {showChatFilePicker && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #3f3f46',
+                      backgroundColor: '#18181b',
+                    }}
+                  >
+                    <input
+                      ref={chatFileInputRef}
+                      type="file"
+                      accept="image/*,video/*"
+                      onChange={(e) => setChatFile(e.target.files?.[0] || null)}
+                      style={{ fontSize: '0.76rem', color: '#e4e4e7' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChatFile(null);
+                        setShowChatFilePicker(false);
+                        if (chatFileInputRef.current) {
+                          chatFileInputRef.current.value = '';
+                        }
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#a1a1aa',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                {/* Camera + Input + Send */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    title="Attach photo"
+                    disabled={isDM && !activeDMUser}
+                    onClick={() => setShowChatFilePicker((prev) => !prev)}
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 8,
+                      border: '1px solid rgba(190, 242, 100, 0.35)',
+                      backgroundColor: showChatFilePicker
+                        ? 'rgba(190, 242, 100, 0.14)'
+                        : 'transparent',
+                      color: '#bef264',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: isDM && !activeDMUser ? 'not-allowed' : 'pointer',
+                      opacity: isDM && !activeDMUser ? 0.45 : 1,
+                      flexShrink: 0,
+                      padding: 0,
+                    }}
+                  >
+                    <svg
+                      width="19"
+                      height="19"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                      <circle cx="12" cy="13" r="4" />
+                    </svg>
+                  </button>
+
+                  <input
+                    type="text"
+                    disabled={isDM && !activeDMUser}
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleDispatchChatMessage();
+                      }
+                    }}
+                    placeholder={
+                      isDM
+                        ? activeDMUser
+                          ? 'Send a private message...'
+                          : 'Select a teammate above first...'
+                        : 'Message RTS team...'
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: '9px 12px',
+                      borderRadius: 10,
+                      border: '1px solid #a3e635',
+                      backgroundColor: '#050608',
+                      color: '#f8fafc',
+                      fontSize: '0.86rem',
+                      opacity: isDM && !activeDMUser ? 0.55 : 1,
+                      boxSizing: 'border-box',
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    disabled={isSendingChat || (isDM && !activeDMUser)}
+                    onClick={() => {
+                      void handleDispatchChatMessage();
+                    }}
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 10,
+                      border: 'none',
+                      backgroundColor: '#d9f99d',
+                      color: '#050608',
+                      fontWeight: 900,
+                      fontSize: '1rem',
+                      cursor:
+                        isSendingChat || (isDM && !activeDMUser)
+                          ? 'not-allowed'
+                          : 'pointer',
+                      opacity: isDM && !activeDMUser ? 0.45 : 1,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {isSendingChat ? '…' : '>'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Settings Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        lang={lang}
+        onChangeLang={(nextLang) => {
+          void saveSettings(settings, nextLang, displayNameMode, false);
+        }}
+        settings={settings}
+        onChangeSettings={(nextSettings) => {
+          void saveSettings(nextSettings, lang, displayNameMode, false);
+        }}
+        user={
+          currentUser
+            ? {
+                employeeId: currentUser.employeeId,
+                username: currentUser.username,
+                firstName: currentUser.firstName,
+                name:
+                  activeHeaderName ||
+                  currentUser.firstName ||
+                  currentUser.username,
+              }
+            : null
+        }
+      />
+
+      {/* Login / Create Account / Verify Email / Forgot Password / Set New PIN / Profile Modals */}
       {isLoginModalOpen && (
         <div
           role="dialog"
@@ -3125,7 +6218,6 @@ const sql = `
               boxSizing: 'border-box',
             }}
           >
-            {/* Top Tabs: LOG IN / CREATE AN ACCOUNT + Close */}
             <div
               style={{
                 display: 'flex',
@@ -3197,14 +6289,7 @@ const sql = `
             </div>
 
             {authTab === 'login' ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 12,
-                }}
-              >
-                {/* Log Out + Reset/Refresh */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div
                   style={{
                     display: 'flex',
@@ -3250,15 +6335,10 @@ const sql = `
                   </button>
                 </div>
 
-                {/* Employee ID */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <label
                     htmlFor="login-emp-id"
-                    style={{
-                      fontSize: '0.84rem',
-                      fontWeight: 700,
-                      color: '#f8fafc',
-                    }}
+                    style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}
                   >
                     Employee ID
                   </label>
@@ -3281,15 +6361,10 @@ const sql = `
                   />
                 </div>
 
-                {/* Password */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <label
                     htmlFor="login-password"
-                    style={{
-                      fontSize: '0.84rem',
-                      fontWeight: 700,
-                      color: '#f8fafc',
-                    }}
+                    style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}
                   >
                     Password
                   </label>
@@ -3338,7 +6413,6 @@ const sql = `
                   </div>
                 </div>
 
-                {/* Use Face ID + Forgot Password? */}
                 <div
                   style={{
                     display: 'grid',
@@ -3387,7 +6461,6 @@ const sql = `
                   </button>
                 </div>
 
-                {/* LOG IN Submit Button */}
                 <button
                   type="button"
                   disabled={isLoggingIn}
@@ -3410,14 +6483,7 @@ const sql = `
                 </button>
               </div>
             ) : (
-              /* CREATE AN ACCOUNT Tab */
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 11,
-                }}
-              >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <label
                     htmlFor="reg-emp-id"
@@ -3618,7 +6684,125 @@ const sql = `
         </div>
       )}
 
-      {/* Forgot Password Modal (modalForgotPassword) */}
+      {isVerifyEmailOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verify Email"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsVerifyEmailOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10002,
+            backgroundColor: 'rgba(0, 0, 0, 0.88)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 400,
+              backgroundColor: '#18181b',
+              border: '1px solid #3f3f46',
+              borderRadius: 12,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              boxSizing: 'border-box',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
+                Check Your Email!
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsVerifyEmailOpen(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  fontSize: '1.1rem',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="text"
+                value={verificationCodeInput}
+                onChange={(e) => setVerificationCodeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleVerifyEmail();
+                  }
+                }}
+                placeholder="Enter verification code"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: '1.5px solid #eab308',
+                  backgroundColor: '#71717a',
+                  color: '#f8fafc',
+                  fontSize: '0.88rem',
+                  boxSizing: 'border-box',
+                }}
+              />
+
+              <button
+                type="button"
+                disabled={isVerifyingEmail}
+                onClick={handleVerifyEmail}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: '#eab308',
+                  color: '#050608',
+                  fontWeight: 900,
+                  fontSize: '0.9rem',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {isVerifyingEmail ? '...' : 'Confirm'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isResendingCode}
+              onClick={handleResendVerificationCode}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid #3f3f46',
+                backgroundColor: '#141418',
+                color: '#e2e8f0',
+                fontWeight: 700,
+                fontSize: '0.86rem',
+                cursor: 'pointer',
+              }}
+            >
+              {isResendingCode ? 'Resending...' : "Didn't get it? Click to resend."}
+            </button>
+          </div>
+        </div>
+      )}
+
       {isForgotPasswordOpen && (
         <div
           role="dialog"
@@ -3652,14 +6836,7 @@ const sql = `
               boxSizing: 'border-box',
             }}
           >
-            <h3
-              style={{
-                margin: 0,
-                fontSize: '1.05rem',
-                fontWeight: 800,
-                color: '#22c55e',
-              }}
-            >
+            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#22c55e' }}>
               Enter Your Email to Receive a Reset Code
             </h3>
 
@@ -3680,13 +6857,7 @@ const sql = `
               }}
             />
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 10,
-              }}
-            >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <button
                 type="button"
                 disabled={isSendingResetCode}
@@ -3702,9 +6873,7 @@ const sql = `
                   cursor: 'pointer',
                 }}
               >
-                {isSendingResetCode
-                  ? 'Sending...'
-                  : dictExtra.btnGetCode || 'Get Code'}
+                {isSendingResetCode ? 'Sending...' : dictExtra.btnGetCode || 'Get Code'}
               </button>
 
               <button
@@ -3731,7 +6900,6 @@ const sql = `
         </div>
       )}
 
-      {/* Set New PIN Modal (modalSetNewPIN) */}
       {isSetNewPinOpen && (
         <div
           role="dialog"
@@ -3765,33 +6933,23 @@ const sql = `
               boxSizing: 'border-box',
             }}
           >
-            <h3
-              style={{
-                margin: 0,
-                fontSize: '1.05rem',
-                fontWeight: 800,
-                color: '#22c55e',
-              }}
-            >
-              Reset PIN / Password
+            <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#eab308' }}>
+              Set New PIN / Passcode
             </h3>
-            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-              Code sent to <strong style={{ color: '#f8fafc' }}>{resetEmailState}</strong>
-            </div>
 
             <input
               type="text"
               value={resetCodeEntry}
               onChange={(e) => setResetCodeEntry(e.target.value)}
-              placeholder="6-digit verification code"
+              placeholder="Enter 6-digit reset code"
               style={{
                 width: '100%',
-                padding: '9px 12px',
+                padding: '10px 12px',
                 borderRadius: 8,
                 border: '1px solid #cbd5e1',
                 backgroundColor: '#d1d5db',
                 color: '#090b10',
-                fontSize: '0.86rem',
+                fontSize: '0.88rem',
                 boxSizing: 'border-box',
               }}
             />
@@ -3800,15 +6958,15 @@ const sql = `
               type="password"
               value={newPinInput}
               onChange={(e) => setNewPinInput(e.target.value)}
-              placeholder="New PIN / Password"
+              placeholder="New PIN / Passcode"
               style={{
                 width: '100%',
-                padding: '9px 12px',
+                padding: '10px 12px',
                 borderRadius: 8,
                 border: '1px solid #cbd5e1',
                 backgroundColor: '#d1d5db',
                 color: '#090b10',
-                fontSize: '0.86rem',
+                fontSize: '0.88rem',
                 boxSizing: 'border-box',
               }}
             />
@@ -3817,27 +6975,20 @@ const sql = `
               type="password"
               value={confirmNewPinInput}
               onChange={(e) => setConfirmNewPinInput(e.target.value)}
-              placeholder="Confirm New PIN / Password"
+              placeholder="Confirm New PIN"
               style={{
                 width: '100%',
-                padding: '9px 12px',
+                padding: '10px 12px',
                 borderRadius: 8,
                 border: '1px solid #cbd5e1',
                 backgroundColor: '#d1d5db',
                 color: '#090b10',
-                fontSize: '0.86rem',
+                fontSize: '0.88rem',
                 boxSizing: 'border-box',
               }}
             />
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 10,
-                marginTop: 4,
-              }}
-            >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <button
                 type="button"
                 disabled={isSavingNewPin}
@@ -3846,9 +6997,9 @@ const sql = `
                   padding: '10px 12px',
                   borderRadius: 8,
                   border: 'none',
-                  backgroundColor: '#eab308',
+                  backgroundColor: '#22c55e',
                   color: '#050608',
-                  fontWeight: 800,
+                  fontWeight: 900,
                   fontSize: '0.86rem',
                   cursor: 'pointer',
                 }}
@@ -3884,13 +7035,16 @@ const sql = `
           aria-modal="true"
           aria-label="Associate Profile"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAssociateProfileOpen(false);
+            if (e.target === e.currentTarget) {
+              setIsAssociateProfileOpen(false);
+              setShowCustomizeDrawer(false);
+            }
           }}
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 9999,
-            backgroundColor: 'rgba(0, 0, 0, 0.86)',
+            zIndex: 9998,
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -3900,96 +7054,53 @@ const sql = `
           <div
             style={{
               width: '100%',
-              maxWidth: 480,
+              maxWidth: 440,
               maxHeight: '90vh',
               overflowY: 'auto',
               overflowX: 'hidden',
               backgroundColor: '#141418',
-              border: '1px solid #334155',
-              borderRadius: 12,
-              padding: 14,
+              border: `2px solid ${activeTheme.border}`,
+              borderRadius: 14,
+              padding: 16,
               display: 'flex',
               flexDirection: 'column',
               gap: 12,
               boxSizing: 'border-box',
             }}
           >
-            {/* Top Bar: Customize Toggle + Refresh + Close */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-                flexShrink: 0,
-              }}
-            >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#cbd5e1' }}>
+                Associate Profile
+              </span>
               <button
                 type="button"
-                onClick={() => setShowCustomizeDrawer((prev) => !prev)}
+                onClick={() => {
+                  setIsAssociateProfileOpen(false);
+                  setShowCustomizeDrawer(false);
+                }}
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '6px 12px',
-                  borderRadius: 999,
-                  border: '1px solid #3f3f46',
-                  backgroundColor: showCustomizeDrawer ? '#22c55e' : '#27272a',
-                  color: showCustomizeDrawer ? '#050608' : '#f4f4f5',
-                  fontWeight: 700,
-                  fontSize: '0.82rem',
+                  background: '#1f2937',
+                  border: '1px solid #374151',
+                  borderRadius: 8,
+                  color: '#f8fafc',
                   cursor: 'pointer',
+                  padding: '4px 10px',
                 }}
               >
-                <span>{showCustomizeDrawer ? '●' : '○'}</span>
-                <span>🎨 Customize &amp; Edit Profile</span>
+                ✕
               </button>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  type="button"
-                  title="Refresh Profile"
-                  onClick={() => fetchAssociateProfile(selectedProfileId, true)}
-                  style={{
-                    background: '#27272a',
-                    border: '1px solid #3f3f46',
-                    borderRadius: 8,
-                    color: '#f4f4f5',
-                    padding: '5px 9px',
-                    cursor: 'pointer',
-                    fontSize: '0.9rem',
-                  }}
-                >
-                  ↻
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsAssociateProfileOpen(false)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    fontSize: '1.1rem',
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
             </div>
 
             {profileBannerMessage && (
               <div
                 style={{
-                  padding: '8px 10px',
+                  padding: '8px 12px',
                   borderRadius: 8,
-                  backgroundColor: '#1e293b',
-                  border: '1px solid #475569',
-                  color: '#facc15',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  flexShrink: 0,
+                  backgroundColor: 'rgba(34, 197, 94, 0.16)',
+                  border: '1px solid #22c55e',
+                  color: '#86efac',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
                 }}
               >
                 {profileBannerMessage}
@@ -3997,659 +7108,478 @@ const sql = `
             )}
 
             {isLoadingProfile ? (
-              <div style={{ color: '#94a3b8', fontSize: '0.88rem' }}>
-                Loading profile...
+              <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
+                Loading associate profile...
               </div>
             ) : profileError ? (
-              <div style={{ color: '#f87171', fontSize: '0.85rem' }}>
+              <div style={{ padding: 16, color: '#f87171', fontSize: '0.86rem' }}>
                 {profileError}
               </div>
-            ) : (
-              associateProfile && (
-                <>
-                  {/* Scrollable Profile Card */}
+            ) : associateProfile ? (
+              <>
+                <div
+                  style={{
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: `1.5px solid ${activeTheme.border}`,
+                    backgroundColor: '#0b0d12',
+                  }}
+                >
                   <div
                     style={{
-                      backgroundColor: '#18181b',
-                      border: '1px solid #3f3f46',
-                      borderRadius: 12,
-                      maxHeight: '46vh',
-                      overflowY: 'auto',
-                      overflowX: 'hidden',
-                      flexShrink: 0,
-                      color: '#f4f4f5',
+                      height: 92,
+                      width: '100%',
+                      backgroundImage: `url(${effectiveBanner})`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                      borderBottom: `2px solid ${activeTheme.border}`,
                     }}
-                  >
-                    <div
-                      style={{
-                        height: 110,
-                        backgroundImage: `linear-gradient(180deg, rgba(24,24,27,0.2) 0%, rgba(24,24,27,0.9) 100%), url("${effectiveBanner}")`,
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                      }}
-                    />
+                  />
 
+                  <div style={{ padding: '0 14px 14px' }}>
                     <div
                       style={{
-                        padding: '0 16px 16px',
-                        marginTop: -35,
-                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        gap: 12,
+                        marginTop: -34,
                       }}
                     >
                       <img
                         src={associateProfile.avatar_url}
                         alt={associateProfile.display_name}
                         style={{
-                          width: 72,
-                          height: 72,
+                          width: 68,
+                          height: 68,
                           borderRadius: '50%',
-                          border: '3px solid #18181b',
                           objectFit: 'cover',
-                          backgroundColor: '#27272a',
+                          border: `3px solid ${activeTheme.border}`,
+                          backgroundColor: '#18181b',
+                          flexShrink: 0,
                         }}
                       />
-
-                      <div style={{ marginTop: 8 }}>
-                        <h3
-                          style={{
-                            margin: 0,
-                            fontSize: '1.125rem',
-                            color: '#ffffff',
-                          }}
-                        >
-                          {associateProfile.display_name ||
-                            associateProfile.preferred_name ||
-                            selectedProfileId}
-                        </h3>
+                      <div style={{ minWidth: 0, paddingBottom: 2 }}>
                         <div
                           style={{
-                            fontSize: '0.75rem',
-                            color: '#a1a1aa',
-                            marginTop: 2,
+                            fontSize: '1.08rem',
+                            fontWeight: 900,
+                            color: '#f8fafc',
+                            lineHeight: 1.2,
                           }}
                         >
-                          @{associateProfile.employee_id || selectedProfileId} •{' '}
-                          {associateProfile.title || 'Associate'} •{' '}
-                          {associateProfile.department || 'RTS'}
+                          {associateProfile.display_name}
                         </div>
-                        {associateProfile.pronouns && (
+                        <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>
+                          {associateProfile.title} • {associateProfile.department}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                          ID: {associateProfile.employee_id}
+                          {associateProfile.pronouns
+                            ? ` • ${associateProfile.pronouns}`
+                            : ''}
+                        </div>
+                        {profileTenureBadge && (
                           <div
                             style={{
-                              fontSize: '0.72rem',
-                              color: '#a1a1aa',
-                              marginTop: 2,
+                              marginTop: 4,
+                              display: 'inline-block',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              color: '#fde047',
+                              backgroundColor: 'rgba(234, 179, 8, 0.14)',
+                              border: '1px solid rgba(234, 179, 8, 0.45)',
+                              borderRadius: 999,
+                              padding: '2px 8px',
                             }}
                           >
-                            {associateProfile.pronouns}
+                            {profileTenureBadge}
                           </div>
                         )}
                       </div>
+                    </div>
 
-                      {profileTenureBadge && (
-                        <div
-                          style={{
-                            fontSize: '0.74rem',
-                            color: '#d9f99d',
-                            fontWeight: 600,
-                            marginTop: 4,
-                          }}
-                        >
-                          {profileTenureBadge}
-                        </div>
-                      )}
-
-                      {associateProfile.status_message && (
-                        <div
-                          style={{
-                            marginTop: 10,
-                            padding: '6px 10px',
-                            backgroundColor: '#27272a',
-                            borderLeft: `3px solid ${activeTheme.border}`,
-                            borderRadius: 4,
-                            fontSize: '0.78rem',
-                            fontStyle: 'italic',
-                            color: '#d4d4d8',
-                          }}
-                        >
-                          &ldquo;{associateProfile.status_message}&rdquo;
-                        </div>
-                      )}
-
+                    {associateProfile.status_message && (
                       <div
                         style={{
-                          marginTop: 12,
-                          fontSize: '0.82rem',
-                          color: associateProfile.bio ? '#d4d4d8' : '#71717a',
-                          fontStyle: associateProfile.bio ? 'normal' : 'italic',
-                          lineHeight: 1.45,
-                          whiteSpace: 'pre-line',
-                          overflowWrap: 'anywhere',
+                          marginTop: 10,
+                          padding: '7px 10px',
+                          borderRadius: 8,
+                          backgroundColor: 'rgba(255,255,255,0.05)',
+                          fontSize: '0.8rem',
+                          color: '#fde047',
+                          fontWeight: 600,
                         }}
                       >
-                        {associateProfile.bio || 'No bio provided yet.'}
+                        💬 {associateProfile.status_message}
                       </div>
+                    )}
 
-                      {skillsList.length > 0 && (
-                        <div style={{ marginTop: 14 }}>
-                          <div
-                            style={{
-                              fontSize: '0.65rem',
-                              fontWeight: 700,
-                              letterSpacing: '0.8px',
-                              color: '#a1a1aa',
-                              textTransform: 'uppercase',
-                              marginBottom: 6,
-                            }}
-                          >
-                            Skills &amp; Experience
-                          </div>
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 6,
-                            }}
-                          >
-                            {skillsList.map((s, idx) => (
-                              <span
-                                key={`${s}-${idx}`}
-                                style={{
-                                  backgroundColor: activeTheme.accent,
-                                  color: activeTheme.text,
-                                  fontSize: '0.66rem',
-                                  fontWeight: 700,
-                                  padding: '3px 8px',
-                                  borderRadius: 12,
-                                  textTransform: 'uppercase',
-                                }}
-                              >
-                                {s}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                    {associateProfile.bio && (
+                      <p
+                        style={{
+                          margin: '10px 0 0',
+                          fontSize: '0.82rem',
+                          color: '#e2e8f0',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {associateProfile.bio}
+                      </p>
+                    )}
 
-                      {trainingsList.length > 0 && (
-                        <div style={{ marginTop: 12 }}>
-                          <div
-                            style={{
-                              fontSize: '0.65rem',
-                              fontWeight: 700,
-                              letterSpacing: '0.8px',
-                              color: '#a1a1aa',
-                              textTransform: 'uppercase',
-                              marginBottom: 6,
-                            }}
-                          >
-                            Trainings Completed
-                          </div>
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 6,
-                            }}
-                          >
-                            {trainingsList.map((tr, idx) => (
-                              <span
-                                key={`${tr}-${idx}`}
-                                style={{
-                                  backgroundColor: '#27272a',
-                                  color: '#f4f4f5',
-                                  border: '1px solid #3f3f46',
-                                  fontSize: '0.66rem',
-                                  fontWeight: 600,
-                                  padding: '3px 8px',
-                                  borderRadius: 12,
-                                }}
-                              >
-                                {tr}
-                              </span>
-                            ))}
-                          </div>
+                    {skillsList.length > 0 && (
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', marginBottom: 4 }}>
+                          SKILLS &amp; SUPERPOWERS
                         </div>
-                      )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {skillsList.map((sk) => (
+                            <span
+                              key={sk}
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: 999,
+                                backgroundColor: activeTheme.accent,
+                                color: activeTheme.text,
+                              }}
+                            >
+                              {sk}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
-                      {historyList.length > 0 && (
-                        <div style={{ marginTop: 12 }}>
-                          <div
-                            style={{
-                              fontSize: '0.65rem',
-                              fontWeight: 700,
-                              letterSpacing: '0.8px',
-                              color: '#a1a1aa',
-                              textTransform: 'uppercase',
-                              marginBottom: 6,
-                            }}
-                          >
-                            Shift &amp; Site History
-                          </div>
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 6,
-                            }}
-                          >
-                            {historyList.map((h, idx) => (
-                              <span
-                                key={`${h}-${idx}`}
-                                style={{
-                                  backgroundColor: '#1f2937',
-                                  color: '#93c5fd',
-                                  border: '1px solid #374151',
-                                  fontSize: '0.66rem',
-                                  fontWeight: 600,
-                                  padding: '3px 8px',
-                                  borderRadius: 12,
-                                }}
-                              >
-                                {h}
-                              </span>
-                            ))}
-                          </div>
+                    {trainingsList.length > 0 && (
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', marginBottom: 4 }}>
+                          CERTIFIED TRAININGS
                         </div>
-                      )}
-                    </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {trainingsList.map((tr) => (
+                            <span
+                              key={tr}
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: 999,
+                                backgroundColor: '#1e293b',
+                                color: '#f8fafc',
+                                border: '1px solid #334155',
+                              }}
+                            >
+                              {tr}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {historyList.length > 0 && (
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', marginBottom: 4 }}>
+                          SHIFT &amp; SITE HISTORY
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {historyList.map((h) => (
+                            <span
+                              key={h}
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: 999,
+                                backgroundColor: '#18181b',
+                                color: '#e2e8f0',
+                                border: '1px solid #3f3f46',
+                              }}
+                            >
+                              {h}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
+                </div>
 
-                  {/* Update Status Row */}
-                  <div
+                {/* Quick Status Bar */}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    value={statusInput}
+                    onChange={(e) => setStatusInput(e.target.value)}
+                    placeholder="Quick status update (e.g., Running Cluster C)"
                     style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
+                      flex: 1,
+                      minWidth: 0,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #3f3f46',
+                      backgroundColor: '#0b0d12',
+                      color: '#f8fafc',
+                      fontSize: '0.82rem',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isUpdatingStatus}
+                    onClick={handleUpdateStatusOnly}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: 'none',
+                      backgroundColor: '#eab308',
+                      color: '#050608',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
                       flexShrink: 0,
                     }}
                   >
-                    <label
-                      htmlFor="inp-status-update"
-                      style={{
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        color: '#e2e8f0',
+                    {isUpdatingStatus ? '...' : 'Set Status'}
+                  </button>
+                </div>
+
+                {/* Primary Actions: Customize & Edit Profile */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomizeDrawer((prev) => !prev)}
+                    style={{
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #475569',
+                      backgroundColor: '#1e293b',
+                      color: '#f8fafc',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showCustomizeDrawer ? 'Hide Banner & Theme' : '🎨 Banner & Theme'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePrefillAndOpenEditor}
+                    style={{
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      border: 'none',
+                      backgroundColor: '#eab308',
+                      color: '#050608',
+                      fontWeight: 900,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ✏️ Edit Profile
+                  </button>
+                </div>
+
+                {/* Expandable Customization Drawer */}
+                {showCustomizeDrawer && (
+                  <div
+                    style={{
+                      backgroundColor: '#0b0d12',
+                      border: '1px solid #334155',
+                      borderRadius: 10,
+                      padding: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#eab308' }}>
+                      CARD COLOR THEME
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      {(Object.keys(PROFILE_THEMES) as ProfileThemeKey[]).map((key) => {
+                        const th = PROFILE_THEMES[key];
+                        const active = selectedThemeKey === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setSelectedThemeKey(key)}
+                            style={{
+                              padding: '7px 10px',
+                              borderRadius: 8,
+                              border: active
+                                ? `2px solid ${th.accent}`
+                                : '1px solid #27272a',
+                              backgroundColor: active ? '#1e293b' : '#141418',
+                              color: '#f8fafc',
+                              fontSize: '0.78rem',
+                              fontWeight: active ? 800 : 600,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                            }}
+                          >
+                            {th.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#eab308', marginTop: 4 }}>
+                      CUSTOM BANNER IMAGE
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setBannerFileName(file.name);
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          setBannerFileBase64(String(reader.result || ''));
+                        };
+                        reader.readAsDataURL(file);
                       }}
-                    >
-                      Update Status
-                    </label>
-                    <div style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+                      style={{ fontSize: '0.76rem', color: '#cbd5e1' }}
+                    />
+                    {bannerFileName && (
+                      <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                        Selected: {bannerFileName}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: 6 }}>
                       <input
-                        id="inp-status-update"
                         type="text"
-                        value={statusInput}
-                        onChange={(e) => setStatusInput(e.target.value)}
-                        placeholder="What's on your mind?"
+                        value={unsplashQuery}
+                        onChange={(e) => setUnsplashQuery(e.target.value)}
+                        placeholder="Search Unsplash banners (e.g., warehouse, night sky)"
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          padding: '9px 12px',
+                          padding: '7px 10px',
                           borderRadius: 8,
                           border: '1px solid #3f3f46',
-                          backgroundColor: '#e2e8f0',
-                          color: '#090b10',
-                          fontSize: '0.86rem',
-                          boxSizing: 'border-box',
+                          backgroundColor: '#141418',
+                          color: '#f8fafc',
+                          fontSize: '0.78rem',
                         }}
                       />
                       <button
                         type="button"
-                        disabled={isUpdatingStatus}
-                        onClick={handleUpdateStatusOnly}
+                        disabled={isSearchingUnsplash}
+                        onClick={() => handleSearchUnsplashBanners()}
                         style={{
-                          padding: '9px 16px',
+                          padding: '7px 10px',
                           borderRadius: 8,
-                          border: '1.5px solid #eab308',
-                          backgroundColor: '#090b10',
+                          border: '1px solid #475569',
+                          backgroundColor: '#1e293b',
                           color: '#f8fafc',
+                          fontSize: '0.76rem',
                           fontWeight: 700,
-                          fontSize: '0.84rem',
                           cursor: 'pointer',
-                          flexShrink: 0,
                         }}
                       >
-                        {isUpdatingStatus ? 'Saving...' : 'Submit'}
+                        {isSearchingUnsplash ? '...' : 'Search'}
                       </button>
                     </div>
-                  </div>
 
-                  {/* Collapsible Customization Container */}
-                  {showCustomizeDrawer && (
-                    <div
-                      style={{
-                        backgroundColor: '#090b10',
-                        border: '1px solid #3f3f46',
-                        borderRadius: 10,
-                        padding: 12,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 12,
-                        width: '100%',
-                        boxSizing: 'border-box',
-                        overflow: 'hidden',
-                        flexShrink: 0,
-                      }}
-                    >
+                    {unsplashResults.length > 0 && (
                       <div
                         style={{
                           display: 'grid',
-                          gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-                          gap: 10,
-                          alignItems: 'end',
+                          gridTemplateColumns: 'repeat(4, 1fr)',
+                          gap: 6,
                         }}
                       >
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                            minWidth: 0,
-                          }}
-                        >
-                          <label
-                            htmlFor="drp-card-theme"
+                        {unsplashResults.map((photo) => (
+                          <button
+                            key={photo.id}
+                            type="button"
+                            onClick={() => setSelectedBannerUrl(photo.full)}
                             style={{
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              color: '#e2e8f0',
+                              padding: 0,
+                              border:
+                                selectedBannerUrl === photo.full
+                                  ? '2px solid #eab308'
+                                  : '1px solid #27272a',
+                              borderRadius: 6,
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                              background: 'none',
+                              aspectRatio: '16 / 10',
                             }}
                           >
-                            {dictExtra.drpCardTheme || 'Change Color Theme'}
-                          </label>
-                          <select
-                            id="drp-card-theme"
-                            value={selectedThemeKey}
-                            onChange={(e) =>
-                              setSelectedThemeKey(
-                                e.target.value as ProfileThemeKey
-                              )
-                            }
-                            style={{
-                              width: '100%',
-                              minWidth: 0,
-                              padding: '9px 10px',
-                              borderRadius: 8,
-                              border: '1px solid #475569',
-                              backgroundColor: '#e2e8f0',
-                              color: '#090b10',
-                              fontWeight: 700,
-                              fontSize: '0.82rem',
-                              boxSizing: 'border-box',
-                            }}
-                          >
-                            <option value="neon">Cyber Neon</option>
-                            <option value="purple">Purple Haze</option>
-                            <option value="emerald">Green Mile</option>
-                            <option value="amber">Avery Day is the Same</option>
-                          </select>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={handlePrefillAndOpenEditor}
-                          style={{
-                            width: '100%',
-                            minWidth: 0,
-                            padding: '9px 10px',
-                            borderRadius: 8,
-                            border: '1.5px solid #eab308',
-                            backgroundColor: '#141418',
-                            color: '#f8fafc',
-                            fontWeight: 800,
-                            fontSize: '0.8rem',
-                            cursor: 'pointer',
-                            boxSizing: 'border-box',
-                          }}
-                        >
-                          Edit Profile Content
-                        </button>
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-                          gap: 10,
-                          alignItems: 'start',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                            minWidth: 0,
-                          }}
-                        >
-                          <label
-                            htmlFor="file-picker-banner"
-                            style={{
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              color: '#e2e8f0',
-                            }}
-                          >
-                            Customize Banner
-                          </label>
-                          <input
-                            id="file-picker-banner"
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              setBannerFileName(file.name);
-                              const reader = new FileReader();
-                              reader.onload = () => {
-                                setBannerFileBase64(String(reader.result || ''));
-                              };
-                              reader.readAsDataURL(file);
-                            }}
-                            style={{
-                              width: '100%',
-                              minWidth: 0,
-                              fontSize: '0.74rem',
-                              color: '#cbd5e1',
-                            }}
-                          />
-                          {bannerFileName && (
-                            <span
-                              style={{
-                                fontSize: '0.72rem',
-                                color: '#facc15',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              Selected: {bannerFileName}
-                            </span>
-                          )}
-                        </div>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                            minWidth: 0,
-                          }}
-                        >
-                          <label
-                            htmlFor="inp-unsplash-banner"
-                            style={{
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              color: '#e2e8f0',
-                            }}
-                          >
-                            Search Unsplash Banners
-                          </label>
-                          <div
-                            style={{
-                              display: 'flex',
-                              gap: 6,
-                              minWidth: 0,
-                              width: '100%',
-                            }}
-                          >
-                            <input
-                              id="inp-unsplash-banner"
-                              type="text"
-                              value={unsplashQuery}
-                              onChange={(e) => setUnsplashQuery(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleSearchUnsplashBanners();
-                                }
-                              }}
-                              placeholder="warehouse, night..."
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                padding: '8px 8px',
-                                borderRadius: 8,
-                                border: '1px solid #475569',
-                                backgroundColor: '#e2e8f0',
-                                color: '#090b10',
-                                fontSize: '0.78rem',
-                                boxSizing: 'border-box',
-                              }}
+                            <img
+                              src={photo.thumb}
+                              alt={photo.alt}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                             />
-                            <button
-                              type="button"
-                              disabled={isSearchingUnsplash}
-                              onClick={() => handleSearchUnsplashBanners()}
-                              style={{
-                                padding: '8px 9px',
-                                borderRadius: 8,
-                                border: '1px solid #eab308',
-                                backgroundColor: '#18181b',
-                                color: '#facc15',
-                                fontWeight: 700,
-                                fontSize: '0.74rem',
-                                cursor: 'pointer',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {isSearchingUnsplash ? '...' : 'Search'}
-                            </button>
-                          </div>
-                        </div>
+                          </button>
+                        ))}
                       </div>
+                    )}
 
-                      {unsplashResults.length > 0 && (
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                            gap: 6,
-                          }}
-                        >
-                          {unsplashResults.map((photo) => {
-                            const isPicked = selectedBannerUrl === photo.full;
-                            return (
-                              <button
-                                key={photo.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedBannerUrl(photo.full);
-                                  setBannerFileBase64('');
-                                  setBannerFileName('');
-                                }}
-                                style={{
-                                  padding: 0,
-                                  minWidth: 0,
-                                  borderRadius: 6,
-                                  overflow: 'hidden',
-                                  border: isPicked
-                                    ? '2px solid #facc15'
-                                    : '1px solid #3f3f46',
-                                  background: '#18181b',
-                                  cursor: 'pointer',
-                                  aspectRatio: '16 / 10',
-                                }}
-                              >
-                                <img
-                                  src={photo.thumb}
-                                  alt={photo.alt}
-                                  style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'cover',
-                                    display: 'block',
-                                  }}
-                                />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
+                    <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
                       <button
                         type="button"
                         disabled={isUploadingBanner}
                         onClick={handleUploadCustomBanner}
                         style={{
-                          width: '100%',
-                          padding: '9px 12px',
+                          flex: 1,
+                          padding: '8px 10px',
                           borderRadius: 8,
-                          border: '1px solid #475569',
-                          backgroundColor: '#141418',
-                          color: '#facc15',
+                          border: 'none',
+                          backgroundColor: '#22c55e',
+                          color: '#050608',
                           fontWeight: 800,
-                          fontSize: '0.84rem',
+                          fontSize: '0.78rem',
                           cursor: 'pointer',
-                          boxSizing: 'border-box',
                         }}
                       >
-                        {isUploadingBanner
-                          ? 'Saving Banner...'
-                          : 'Submit New Banner'}
+                        {isUploadingBanner ? 'Saving...' : 'Save Banner'}
                       </button>
-
                       <button
                         type="button"
                         disabled={isUploadingBanner}
                         onClick={handleResetBanner}
                         style={{
-                          width: '100%',
-                          padding: '9px 12px',
+                          padding: '8px 10px',
                           borderRadius: 8,
-                          border: '1px solid #38bdf8',
-                          backgroundColor: '#090b10',
+                          border: '1px solid #475569',
+                          backgroundColor: '#18181b',
                           color: '#e2e8f0',
                           fontWeight: 700,
-                          fontSize: '0.82rem',
+                          fontSize: '0.78rem',
                           cursor: 'pointer',
-                          boxSizing: 'border-box',
                         }}
                       >
-                        Reset Banner to Default
+                        Reset Banner
                       </button>
                     </div>
-                  )}
-                </>
-              )
-            )}
+                  </div>
+                )}
+              </>
+            ) : null}
           </div>
         </div>
       )}
 
-      {/* Full Profile Editor Modal (modalProfile) */}
+      {/* Profile Editor Modal (modalProfile) */}
       {isProfileEditorOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Edit Profile"
+          aria-label="Edit Associate Profile"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsProfileEditorOpen(false);
           }}
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 10000,
+            zIndex: 9999,
             backgroundColor: 'rgba(0, 0, 0, 0.88)',
             display: 'flex',
             alignItems: 'center',
@@ -4660,67 +7590,34 @@ const sql = `
           <div
             style={{
               width: '100%',
-              maxWidth: 500,
-              maxHeight: '92vh',
+              maxWidth: 460,
+              maxHeight: '90vh',
               overflowY: 'auto',
               overflowX: 'hidden',
-              backgroundColor: '#090b10',
-              border: '1px solid #334155',
-              borderRadius: 12,
+              backgroundColor: '#141418',
+              border: '2px solid #eab308',
+              borderRadius: 14,
               padding: 16,
               display: 'flex',
               flexDirection: 'column',
-              gap: 14,
+              gap: 12,
               boxSizing: 'border-box',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 10,
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    fontSize: '1.15rem',
-                    fontWeight: 900,
-                    letterSpacing: '0.04em',
-                    color: '#22c55e',
-                    lineHeight: 1.2,
-                  }}
-                >
-                  YOU ARE WHO,
-                  <br />
-                  WHO YOU ARE
-                </div>
-                <div
-                  style={{
-                    fontSize: '0.74rem',
-                    color: '#94a3b8',
-                    marginTop: 4,
-                  }}
-                >
-                  Associate ID:{' '}
-                  <strong style={{ color: '#f8fafc' }}>
-                    {associateProfile?.employee_id || selectedProfileId}
-                  </strong>
-                </div>
-              </div>
-
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900, color: '#eab308' }}>
+                Edit Profile ({selectedProfileId})
+              </h3>
               <button
                 type="button"
                 onClick={() => setIsProfileEditorOpen(false)}
                 style={{
-                  background: '#18181b',
-                  border: '1px solid #3f3f46',
+                  background: '#1f2937',
+                  border: '1px solid #374151',
                   borderRadius: 8,
-                  color: '#ffffff',
+                  color: '#f8fafc',
                   cursor: 'pointer',
-                  fontSize: '1rem',
-                  padding: '5px 9px',
+                  padding: '4px 10px',
                 }}
               >
                 ✕
@@ -4730,133 +7627,96 @@ const sql = `
             {editorAlert && (
               <div
                 style={{
-                  padding: '9px 12px',
+                  padding: '8px 12px',
                   borderRadius: 8,
-                  fontSize: '0.8rem',
+                  fontSize: '0.82rem',
                   fontWeight: 700,
                   backgroundColor:
-                    editorAlert.type === 'success'
-                      ? 'rgba(34, 197, 94, 0.15)'
-                      : 'rgba(234, 179, 8, 0.15)',
-                  border: `1px solid ${
-                    editorAlert.type === 'success' ? '#22c55e' : '#eab308'
-                  }`,
-                  color: editorAlert.type === 'success' ? '#86efac' : '#fde047',
+                    editorAlert.type === 'error'
+                      ? 'rgba(239, 68, 68, 0.2)'
+                      : editorAlert.type === 'warning'
+                        ? 'rgba(234, 179, 8, 0.2)'
+                        : 'rgba(34, 197, 94, 0.2)',
+                  color: '#f8fafc',
+                  border: '1px solid #475569',
                 }}
               >
                 {editorAlert.message}
               </div>
             )}
 
+            {/* Profile Photo + Save Photo Only */}
             <div
               style={{
-                backgroundColor: '#141418',
-                border: '1px solid #27272a',
-                borderRadius: 10,
-                padding: 12,
                 display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
+                alignItems: 'center',
+                gap: 12,
+                backgroundColor: '#0b0d12',
+                padding: 10,
+                borderRadius: 10,
+                border: '1px solid #27272a',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <img
-                  src={editorPreviewPhoto}
-                  alt="Profile photo preview"
-                  style={{
-                    width: 68,
-                    height: 84,
-                    objectFit: 'cover',
-                    borderRadius: 8,
-                    border: '2px solid #eab308',
-                    flexShrink: 0,
-                    backgroundColor: '#18181b',
+              <img
+                src={editorPreviewPhoto}
+                alt="Avatar preview"
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  border: '2px solid #eab308',
+                  flexShrink: 0,
+                }}
+              />
+              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setPhotoFileName(file.name);
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      setPhotoFileBase64(String(reader.result || ''));
+                    };
+                    reader.readAsDataURL(file);
                   }}
+                  style={{ fontSize: '0.76rem', color: '#cbd5e1' }}
                 />
-                <div
+                {photoFileName && (
+                  <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                    {photoFileName}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={isSavingPhotoOnly || !photoFileBase64}
+                  onClick={handleSaveProfilePhotoOnly}
                   style={{
-                    flex: 1,
-                    minWidth: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
+                    alignSelf: 'flex-start',
+                    padding: '5px 10px',
+                    borderRadius: 6,
+                    border: '1px solid #eab308',
+                    backgroundColor: 'rgba(234, 179, 8, 0.16)',
+                    color: '#fde047',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    cursor: photoFileBase64 ? 'pointer' : 'not-allowed',
                   }}
                 >
-                  <label
-                    htmlFor="file-picker-profile-photo"
-                    style={{
-                      fontSize: '0.82rem',
-                      fontWeight: 700,
-                      color: '#f8fafc',
-                    }}
-                  >
-                    Profile Photo
-                  </label>
-                  <input
-                    id="file-picker-profile-photo"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      setPhotoFileName(file.name);
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        setPhotoFileBase64(String(reader.result || ''));
-                      };
-                      reader.readAsDataURL(file);
-                    }}
-                    style={{
-                      width: '100%',
-                      fontSize: '0.76rem',
-                      color: '#cbd5e1',
-                    }}
-                  />
-                  {photoFileName && (
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        color: '#facc15',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {photoFileName}
-                    </span>
-                  )}
-                </div>
+                  {isSavingPhotoOnly ? 'Uploading...' : 'Save Photo Only'}
+                </button>
               </div>
-
-              <button
-                type="button"
-                disabled={isSavingPhotoOnly}
-                onClick={handleSaveProfilePhotoOnly}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #eab308',
-                  backgroundColor: '#18181b',
-                  color: '#facc15',
-                  fontWeight: 800,
-                  fontSize: '0.82rem',
-                  cursor: 'pointer',
-                }}
-              >
-                {isSavingPhotoOnly ? 'Updating Photo...' : 'Update Photo'}
-              </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="inp-preferred-name"
-                style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}
-              >
+            {/* Preferred Name */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>
                 Preferred Name
               </label>
               <input
-                id="inp-preferred-name"
                 type="text"
                 value={preferredNameInput}
                 onChange={(e) => setPreferredNameInput(e.target.value)}
@@ -4868,21 +7728,18 @@ const sql = `
                   border: '1px solid #3f3f46',
                   backgroundColor: '#18181b',
                   color: '#f8fafc',
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                   boxSizing: 'border-box',
                 }}
               />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label
-                htmlFor="drp-pronouns"
-                style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}
-              >
-                Preferred Pronouns
+            {/* Pronouns */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>
+                Pronouns
               </label>
               <select
-                id="drp-pronouns"
                 value={pronounsValue}
                 onChange={(e) => setPronounsValue(e.target.value)}
                 style={{
@@ -4892,49 +7749,43 @@ const sql = `
                   border: '1px solid #3f3f46',
                   backgroundColor: '#18181b',
                   color: '#f8fafc',
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                   boxSizing: 'border-box',
                 }}
               >
-                <option value="hehim">{dictExtra.optHeHim || 'He/Him'}</option>
-                <option value="sheher">{dictExtra.optSheHer || 'She/Her'}</option>
-                <option value="theythem">
-                  {dictExtra.optTheyThem || 'They/Them'}
-                </option>
-                <option value="other">{dictExtra.optOther || 'Other'}</option>
-                <option value="clear">
-                  {dictExtra.optRatherNot || "I'd Rather Not"}
-                </option>
+                <option value="clear">Rather Not Say / Clear</option>
+                <option value="hehim">He/Him</option>
+                <option value="sheher">She/Her</option>
+                <option value="theythem">They/Them</option>
+                <option value="other">Other (Custom)</option>
               </select>
               {pronounsValue === 'other' && (
                 <input
                   type="text"
                   value={otherPronounsInput}
                   onChange={(e) => setOtherPronounsInput(e.target.value)}
-                  placeholder="Add other pronouns"
+                  placeholder="Enter custom pronouns"
                   style={{
+                    marginTop: 4,
                     width: '100%',
-                    padding: '9px 12px',
+                    padding: '8px 12px',
                     borderRadius: 8,
-                    border: '1px solid #eab308',
-                    backgroundColor: '#141418',
+                    border: '1px dashed #38bdf8',
+                    backgroundColor: '#18181b',
                     color: '#f8fafc',
-                    fontSize: '0.85rem',
+                    fontSize: '0.84rem',
                     boxSizing: 'border-box',
                   }}
                 />
               )}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="inp-hire-date"
-                style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}
-              >
+            {/* Hire Date */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>
                 Hire Date
               </label>
               <input
-                id="inp-hire-date"
                 type="date"
                 value={hireDateInput}
                 onChange={(e) => setHireDateInput(e.target.value)}
@@ -4945,131 +7796,108 @@ const sql = `
                   border: '1px solid #3f3f46',
                   backgroundColor: '#18181b',
                   color: '#f8fafc',
-                  fontSize: '0.88rem',
+                  fontSize: '0.86rem',
                   boxSizing: 'border-box',
                 }}
               />
             </div>
 
+            {/* Multi-select dropdowns */}
             <MultiSelectDropdown
-              label="Shift and Site History"
-              helperText="What's your story?"
-              placeholder="Select shift & site history..."
+              label="Shift & Site History"
+              helperText="Select past/current shifts or sites"
+              placeholder="Choose shift/site history..."
               options={HISTORY_OPTIONS}
               selectedKeys={selectedHistoryKeys}
               onChangeKeys={setSelectedHistoryKeys}
               otherText={otherHistoryInput}
               onChangeOtherText={setOtherHistoryInput}
-              otherPlaceholder="Add other history"
+              otherPlaceholder="Custom shift or site..."
             />
 
             <MultiSelectDropdown
-              label="Trainings Completed"
-              helperText="Choose all that apply, but don't lie!"
-              placeholder="Select trainings completed..."
+              label="Certified Trainings"
+              helperText="Select roles you are trained on"
+              placeholder="Choose trainings..."
               options={TRAINING_OPTIONS}
               selectedKeys={selectedTrainingKeys}
               onChangeKeys={setSelectedTrainingKeys}
               otherText={otherTrainingInput}
               onChangeOtherText={setOtherTrainingInput}
-              otherPlaceholder="Add other training"
+              otherPlaceholder="Custom training..."
             />
 
             <MultiSelectDropdown
-              label="Skills and Experience"
-              helperText="What are you recognized for, or SHOULD be?"
-              placeholder="Select skills & experience..."
+              label="Skills & Superpowers"
+              helperText="Select your strongest floor/RTS skills"
+              placeholder="Choose skills..."
               options={SKILL_OPTIONS}
               selectedKeys={selectedSkillKeys}
               onChangeKeys={setSelectedSkillKeys}
               otherText={otherSkillInput}
               onChangeOtherText={setOtherSkillInput}
-              otherPlaceholder="Add other skill/experience"
+              otherPlaceholder="Custom skill..."
             />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="inp-profile-story"
-                style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}
-              >
-                What Else?
+            {/* Bio */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0' }}>
+                Bio / Floor Notes
               </label>
               <textarea
-                id="inp-profile-story"
-                rows={6}
+                rows={3}
                 value={bioStoryInput}
                 onChange={(e) => setBioStoryInput(e.target.value)}
-                placeholder="Anything you want. Go for it!"
+                placeholder="Share a quick intro, favorite cluster, or fun fact..."
                 style={{
                   width: '100%',
-                  padding: '10px 12px',
+                  padding: '9px 12px',
                   borderRadius: 8,
                   border: '1px solid #3f3f46',
                   backgroundColor: '#18181b',
                   color: '#f8fafc',
-                  fontSize: '0.85rem',
-                  lineHeight: 1.45,
+                  fontSize: '0.84rem',
                   resize: 'vertical',
                   boxSizing: 'border-box',
                 }}
               />
             </div>
 
-            <button
-              type="button"
-              disabled={isUpdatingProfile}
-              onClick={handleUpdateProfile}
-              style={{
-                width: '100%',
-                padding: '11px 14px',
-                borderRadius: 8,
-                border: 'none',
-                backgroundColor: '#eab308',
-                color: '#050608',
-                fontWeight: 900,
-                fontSize: '0.9rem',
-                cursor: 'pointer',
-              }}
-            >
-              {isUpdatingProfile ? 'Updating Profile...' : 'Update Profile'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                handleGetProfile(
-                  associateProfile?.employee_id || selectedProfileId
-                )
-              }
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: 8,
-                border: '1.5px solid #eab308',
-                backgroundColor: '#141418',
-                color: '#f8fafc',
-                fontWeight: 800,
-                fontSize: '0.86rem',
-                cursor: 'pointer',
-              }}
-            >
-              View Profile
-            </button>
-
-            <div style={{ textAlign: 'center', paddingTop: 2 }}>
-              <a
-                href={EQ_TEST_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                disabled={isUpdatingProfile}
+                onClick={handleUpdateProfile}
                 style={{
-                  color: '#22c55e',
-                  fontWeight: 700,
-                  fontSize: '0.84rem',
-                  textDecoration: 'underline',
+                  flex: 1,
+                  padding: '11px 14px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: '#eab308',
+                  color: '#050608',
+                  fontWeight: 900,
+                  fontSize: '0.88rem',
+                  cursor: 'pointer',
                 }}
               >
-                Want to Know Yourself Better?
-              </a>
+                {isUpdatingProfile ? 'Saving Profile...' : 'Save Profile'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsProfileEditorOpen(false)}
+                style={{
+                  padding: '11px 14px',
+                  borderRadius: 8,
+                  border: '1px solid #475569',
+                  backgroundColor: '#18181b',
+                  color: '#e2e8f0',
+                  fontWeight: 700,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>
@@ -5080,91 +7908,17 @@ const sql = `
         isOpen={isNavMenuOpen}
         onClose={() => setIsNavMenuOpen(false)}
         lang={lang}
-        isLoggedIn={Boolean(currentUser)}
-        onNavigateTab={(tab) => {
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
           setActiveTab(tab);
           if (tab === 'directory') setFooterTab('home');
         }}
-        onOpenModal={handleNavMenuModal}
-        onLogout={handleLogout}
+        onOpenModalTarget={handleNavMenuModal}
+        userName={activeHeaderName}
+        isOnline={proxyOperational}
+        unreadNotifications={unreadNotifCount}
+        onQuickAction={handleQuickAction}
       />
-
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        lang={lang}
-        onChangeLang={setLang}
-        settings={settings}
-        onChangeSettings={setSettings}
-        user={
-          currentUser
-            ? {
-                employeeId: currentUser.employeeId,
-                username: currentUser.username,
-                firstName: currentUser.firstName,
-                name: activeHeaderName || currentUser.firstName || currentUser.username,
-              }
-            : null
-        }
-      />
-
-      {/* Display Name Toggle Bar inside Settings access */}
-      {isSettingsOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 10003,
-            backgroundColor: '#111318',
-            border: '1px solid #eab308',
-            borderRadius: 10,
-            padding: '8px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            fontSize: '0.8rem',
-          }}
-        >
-          <span style={{ color: '#e2e8f0', fontWeight: 700 }}>
-            Display Name In App:
-          </span>
-          <button
-            type="button"
-            onClick={() => setDisplayNameMode('firstName')}
-            style={{
-              padding: '4px 10px',
-              borderRadius: 6,
-              border: '1px solid #3f3f46',
-              backgroundColor:
-                displayNameMode === 'firstName' ? '#eab308' : '#18181b',
-              color: displayNameMode === 'firstName' ? '#050608' : '#f8fafc',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            First Name
-          </button>
-          <button
-            type="button"
-            onClick={() => setDisplayNameMode('username')}
-            style={{
-              padding: '4px 10px',
-              borderRadius: 6,
-              border: '1px solid #3f3f46',
-              backgroundColor:
-                displayNameMode === 'username' ? '#eab308' : '#18181b',
-              color: displayNameMode === 'username' ? '#050608' : '#f8fafc',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            Username
-          </button>
-        </div>
-      )}
 
       {/* Manage Account Modal */}
       <ManageAccountModal
@@ -5172,54 +7926,72 @@ const sql = `
         onClose={() => setIsManageAccountOpen(false)}
         lang={lang}
         user={currentUser}
-        onUpdateUser={(patch) => {
-          setCurrentUser((prev) => {
-            const next = prev ? { ...prev, ...patch } : null;
-            if (next) {
-              window.localStorage.setItem('ll_current_user', JSON.stringify(next));
-            }
-            return next;
-          });
+        displayNameMode={displayNameMode}
+        onChangeDisplayNameMode={(mode) => {
+          void saveSettings(settings, lang, mode, false);
         }}
-        onAccountDeleted={handleLogout}
+        onSaveProfile={async (patch) => {
+          const empId = String(currentUser?.employeeId || '').trim();
+          if (empId) {
+            const safeEmpId = empId.replace(/'/g, "''");
+            const safeName = String(patch.firstName || '').replace(/'/g, "''");
+            const safeUsername = String(patch.username || '').replace(/'/g, "''");
+            const safeEmail = String(patch.email || '').replace(/'/g, "''");
+            await runSqlStatement(`
+              UPDATE app_users
+              SET Name = '${safeName}',
+                  Username = '${safeUsername}',
+                  email = '${safeEmail}'
+              WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeEmpId}'));
+            `);
+            await runSqlStatement(`
+              INSERT INTO user_profiles (employee_id, preferred_name, email)
+              VALUES ('${safeEmpId}', '${safeName}', '${safeEmail}')
+              ON DUPLICATE KEY UPDATE
+                preferred_name = IF('${safeName}' != '', '${safeName}', preferred_name),
+                email = IF('${safeEmail}' != '', '${safeEmail}', email);
+            `).catch(() => undefined);
+          }
+          syncUserPatchToStorage(patch);
+        }}
+        onLogout={handleLogout}
       />
 
       {/* RTS Games Modal */}
       <RtsGamesModal
         isOpen={isRtsGamesOpen}
         onClose={() => setIsRtsGamesOpen(false)}
-        onSelectGameTab={(tab) => setActiveTab(tab)}
-      />
-
-      {/* Notifications Modal */}
-      <NotificationsModal
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-        unreadCount={currentUser ? 1 : 0}
+        onSelectGame={(gameId) => {
+          setActiveTab(gameId);
+          setIsRtsGamesOpen(false);
+        }}
       />
 
       {/* Leaderboard Modal */}
       <LeaderboardModal
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
-        lang={lang}
+        runSqlStatement={runSqlStatement}
+        onSelectEmployee={(empId) => {
+          setIsLeaderboardOpen(false);
+          void handleGetProfile(empId);
+        }}
       />
 
-      {/* Existing Info & QR Modals */}
-      <InfoModals
-        lang={lang}
-        activeModal={activeInfoModal}
-        onOpenModal={setActiveInfoModal}
-        onClose={() => setActiveInfoModal(null)}
-        dbStats={dbStats}
-        theme={settings.lightMode ? 'light' : 'dark'}
-        showTriggerButtons={false}
-      />
-
+      {/* QR Codes Modal */}
       <QrCodesModal
         isOpen={isQrModalOpen}
         onClose={() => setIsQrModalOpen(false)}
-        t={t}
+      />
+
+      {/* Info Modals (Download, DB Preview, Attributions) */}
+      <InfoModals
+        activeModal={activeInfoModal}
+        onClose={() => setActiveInfoModal(null)}
+        lang={lang}
+        dbStats={dbStats}
+        onOpenFeedback={() => openFeedbackMailto('Info Modal')}
+        onOpenEqTest={() => window.open(EQ_TEST_URL, '_blank')}
       />
     </div>
   );

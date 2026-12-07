@@ -1,0 +1,327 @@
+import { useEffect, useState, type MouseEvent } from 'react';
+import type { LangCode } from '../types/app';
+import {
+  ATTRIBUTIONS_BTN_LABELS,
+  ATTRIBUTIONS_HTML,
+  DOWNLOAD_APP_BTN_LABELS,
+  getDbPreviewHtml,
+  getDownloadAppHtml,
+  type DbPreviewStats,
+  type DbPreviewTranslations,
+} from '../data/infoModals';
+import { HtmlBlock } from './HtmlBlock';
+
+export type ActiveInfoModal = 'download' | 'db' | 'attributions' | null;
+
+interface InfoModalsProps {
+  lang: LangCode;
+  activeModal: ActiveInfoModal;
+  onOpenModal: (modal: Exclude<ActiveInfoModal, null>) => void;
+  onClose: () => void;
+  dbStats?: DbPreviewStats;
+  dbTranslations?: DbPreviewTranslations;
+  theme?: 'dark' | 'light' | string | null;
+  showTriggerButtons?: boolean;
+}
+
+export function InfoModals({
+  lang,
+  activeModal,
+  onOpenModal,
+  onClose,
+  dbStats,
+  dbTranslations,
+  theme,
+  showTriggerButtons = true,
+}: InfoModalsProps) {
+  const [zoomedUrl, setZoomedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activeModal) {
+      setZoomedUrl(null);
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (zoomedUrl) {
+          setZoomedUrl(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeModal, zoomedUrl, onClose]);
+
+  const handleDbBodyClick = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const zoomEl = target?.closest<HTMLElement>('[data-db-zoom-url]');
+    if (zoomEl?.dataset.dbZoomUrl) {
+      setZoomedUrl(zoomEl.dataset.dbZoomUrl);
+    }
+  };
+
+  const modalTitle =
+    activeModal === 'download'
+      ? DOWNLOAD_APP_BTN_LABELS[lang] || DOWNLOAD_APP_BTN_LABELS.en
+      : activeModal === 'db'
+        ? 'RTS Database Preview'
+        : activeModal === 'attributions'
+          ? ATTRIBUTIONS_BTN_LABELS[lang] || ATTRIBUTIONS_BTN_LABELS.en
+          : '';
+
+  return (
+    <>
+      {showTriggerButtons && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => onOpenModal('download')}
+            style={{
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: '1px solid #374151',
+              background: '#1f2937',
+              color: '#f9fafb',
+              fontWeight: 700,
+              fontSize: '0.82rem',
+              cursor: 'pointer',
+            }}
+          >
+            {DOWNLOAD_APP_BTN_LABELS[lang] || DOWNLOAD_APP_BTN_LABELS.en}
+          </button>
+
+          <button
+            type="button"
+            aria-label="RTS Database Preview"
+            title="RTS Database Preview"
+            onClick={() => onOpenModal('db')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 34,
+              height: 34,
+              borderRadius: 8,
+              border: '1px solid #334155',
+              background: '#0f172a',
+              color: '#38bdf8',
+              cursor: 'pointer',
+            }}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <ellipse cx="12" cy="5" rx="9" ry="3" />
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenModal('attributions')}
+            style={{
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: '1px solid #27272a',
+              background: '#111113',
+              color: '#ffee00',
+              fontWeight: 700,
+              fontSize: '0.82rem',
+              cursor: 'pointer',
+            }}
+          >
+            {ATTRIBUTIONS_BTN_LABELS[lang] || ATTRIBUTIONS_BTN_LABELS.en}
+          </button>
+        </div>
+      )}
+
+      {activeModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={modalTitle}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              onClose();
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 14,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: activeModal === 'db' ? 760 : 560,
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              backgroundColor: '#0b0f17',
+              border: '1px solid #27272a',
+              borderRadius: 12,
+              padding: 14,
+              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                marginBottom: 10,
+                paddingBottom: 8,
+                borderBottom: '1px solid #1f2937',
+              }}
+            >
+              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>
+                {modalTitle}
+              </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={onClose}
+                style={{
+                  border: '1px solid #374151',
+                  background: '#18181b',
+                  color: '#f4f4f5',
+                  borderRadius: 6,
+                  padding: '4px 10px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                ✕ Close
+              </button>
+            </div>
+
+            {activeModal === 'download' && <HtmlBlock html={getDownloadAppHtml(lang)} />}
+
+            {activeModal === 'db' && (
+              <div onClick={handleDbBodyClick}>
+                <HtmlBlock
+                  html={getDbPreviewHtml({
+                    stats: dbStats,
+                    translations: dbTranslations,
+                    theme,
+                  })}
+                />
+              </div>
+            )}
+
+            {activeModal === 'attributions' && <HtmlBlock html={ATTRIBUTIONS_HTML} />}
+          </div>
+        </div>
+      )}
+
+      {zoomedUrl && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setZoomedUrl(null);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: 'rgba(0, 0, 0, 0.92)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 960,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 8,
+            }}
+          >
+            <a
+              href={zoomedUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: '#38bdf8',
+                fontSize: 12,
+                fontWeight: 800,
+                textDecoration: 'none',
+                background: '#0f172a',
+                border: '1px solid #38bdf8',
+                padding: '5px 10px',
+                borderRadius: 6,
+              }}
+            >
+              🔍 Open Native Pinch-Zoom Image ↗
+            </a>
+            <button
+              type="button"
+              onClick={() => setZoomedUrl(null)}
+              style={{
+                background: '#ef4444',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 6,
+                padding: '5px 12px',
+                fontWeight: 900,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              ✕ Close
+            </button>
+          </div>
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 960,
+              maxHeight: '82vh',
+              overflow: 'auto',
+              border: '1px solid #334155',
+              borderRadius: 8,
+              background: '#000',
+            }}
+          >
+            <img
+              src={zoomedUrl}
+              alt="Zoomed SQL View"
+              style={{ width: '140%', maxWidth: 'none', height: 'auto', display: 'block' }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

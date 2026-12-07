@@ -50,11 +50,17 @@
   }
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 #root {
   width: 1126px;
   max-width: 100%;
   margin: 0 auto;
-  text-align: center;
+  text-align: left;
   border-inline: 1px solid var(--border);
   min-height: 100svh;
   display: flex;
@@ -64,6 +70,21 @@
 
 body {
   margin: 0;
+  background-color: #0d0d0d;
+  color: #ffffff;
+  font-family: var(--sans);
+}
+
+/* Hide scrollbars on horizontal header tab strip while keeping scroll/drag/wheel working */
+header div::-webkit-scrollbar {
+  display: none;
+}
+
+/* Support RTL cleanly for Urdu (ur) */
+html[dir='rtl'] #root,
+html[dir='rtl'] body {
+  direction: rtl;
+  text-align: right;
 }
 
 h1,
@@ -82,6 +103,7 @@ h1 {
     margin: 20px 0;
   }
 }
+
 h2 {
   font-size: 24px;
   line-height: 118%;
@@ -91,6 +113,7 @@ h2 {
     font-size: 20px;
   }
 }
+
 p {
   margin: 0;
 }
@@ -109,6 +132,7 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
 /* Launchpad Legends — Shared Debrief General Accordion Styles */
 .gen-wrap,
 .gen-wrap * {
@@ -291,4 +315,200 @@ details.db-acc[open] summary::after {
 
 .db-tip-card:last-child {
   margin-bottom: 0;
+}
+
+/* Launchpad Legends — Home Search, Quick Actions, Empty State & QR Modal */
+.ll-home-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ll-empty-card {
+  background: #141418;
+  border: 1px solid #2e2e38;
+  border-radius: 10px;
+  padding: 20px 16px;
+  text-align: center;
+}
+
+.ll-empty-title {
+  margin: 0 0 8px 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ll-empty-body {
+  margin: 0 0 8px 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #d4d4d8;
+}
+
+.ll-empty-sub {
+  margin: 0 0 16px 0;
+  font-size: 0.85rem;
+  color: #a1a1aa;
+}
+
+.ll-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ll-quick-btn {
+  background: #1b1b22;
+  color: #ffffff;
+  border: 1px solid #363645;
+  border-radius: 8px;
+  padding: 11px 12px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ll-quick-btn:hover {
+  border-color: #ccff00;
+  background: #22222c;
+}
+
+[dir='rtl'] .ll-quick-btn {
+  text-align: right;
+}
+
+.ll-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ll-result-card {
+  background: #16161b;
+  border: 1px solid #2e2e38;
+  border-left: 4px solid #38bdf8;
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.ll-result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ll-result-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #23232e;
+  color: #ccff00;
+}
+
+.ll-result-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.ll-action-btn {
+  background: #22222c;
+  color: #ffffff;
+  border: 1px solid #3f3f50;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ll-action-btn:hover {
+  border-color: #38bdf8;
+}
+
+/* QR Tabs & Single Reusable Detail Modal */
+.ll-qr-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ll-qr-tab-btn {
+  background: #1b1b22;
+  color: #e4e4e7;
+  border: 1px solid #363645;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ll-qr-tab-btn.is-active {
+  background: #ccff00;
+  color: #000000;
+  border-color: #ccff00;
+}
+
+.ll-qr-panel {
+  background: #141418;
+  border: 1px solid #2e2e38;
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.ll-qr-trigger-btn {
+  margin-top: 12px;
+  background: #1e293b;
+  color: #38bdf8;
+  border: 1px solid #38bdf8;
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ll-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9999;
+}
+
+.ll-modal-card {
+  background: #141418;
+  color: #ffffff;
+  border: 1px solid #3f3f50;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 680px;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 18px;
+  box-sizing: border-box;
+}
+
+.ll-modal-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #272732;
 }

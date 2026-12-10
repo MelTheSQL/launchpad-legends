@@ -7,6 +7,7 @@ import { QrCodesModal } from './components/QrCodesModal';
 import { GalleryModal } from './components/GalleryModal';
 import { AppHeader, type HeaderQuickAction } from './components/AppHeader';
 import { AppFooter, type FooterNavTab } from './components/AppFooter';
+import { VanVinQuickModal } from './components/VanVinQuickModal';
 import { InfoModals, type ActiveInfoModal } from './components/InfoModals';
 import type { DbPreviewStats } from './data/infoModals';
 import {
@@ -246,6 +247,8 @@ export function App() {
   const [isSearchingDb, setIsSearchingDb] = useState<boolean>(false);
   const [dbSearchError, setDbSearchError] = useState<string | null>(null);
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
+
+  const [isVanVinModalOpen, setIsVanVinModalOpen] = useState<boolean>(false);
 
   // Chat & Notifications state
   const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
@@ -1432,6 +1435,7 @@ export function App() {
         activeTab={footerTab}
         proxyOperational={proxyOperational}
         versionLabel="v1.0.0"
+        onOpenVanVinModal={() => setIsVanVinModalOpen(true)}
         onSelectTab={(tab) => {
           setFooterTab(tab);
           if (tab === 'settings') setIsSettingsOpen(true);
@@ -1628,12 +1632,16 @@ export function App() {
       />
 
       <GalleryModal
-        isOpen={isGalleryOpen}
-        onClose={() => setIsGalleryOpen(false)}
-        currentUser={currentUser}
-        displayNameMode={displayNameMode}
-        onShowToast={showToast}
-      />
+      isOpen={isGalleryOpen}
+      onClose={() => setIsGalleryOpen(false)}
+      currentUser={currentUser}
+      displayNameMode={displayNameMode}
+      onOpenAuthModal={() => {
+       setAuthModalMode('login');
+       setIsAuthModalOpen(true);
+    }}
+     onShowToast={showToast}
+    />
 
       <SettingsModal
         isOpen={isSettingsOpen}
@@ -1679,6 +1687,15 @@ export function App() {
         onOpenModal={handleNavMenuModal}
         onLogout={handleLogout}
       />
+
+      <VanVinQuickModal
+  isOpen={isVanVinModalOpen}
+  onClose={() => setIsVanVinModalOpen(false)}
+  lang={lang}
+  proxyUrl={PROXY_URL}
+  submittedBy={currentUser?.employeeId || currentUser?.username || 'GUEST'}
+  onShowToast={showToast}
+/>
 
       <ManageAccountModal
         isOpen={isManageAccountOpen}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveDisplayName, type DisplayNameMode } from './ChatModal';
 
 const PROXY_URL =
@@ -8,6 +8,8 @@ const CLOUDINARY_UPLOAD_URL =
 const CLOUDINARY_UPLOAD_PRESET = 'lpl_images';
 const PLACEHOLDER_EMP =
   'https://res.cloudinary.com/melthesql/image/upload/placeholder_employee.jpg';
+
+const TRUSTED_PA_IDS = new Set(['talha', 'ashif', 'richard']);
 
 export interface GalleryPost {
   post_id: number;
@@ -38,10 +40,20 @@ export interface GalleryComment {
 }
 
 export interface GalleryUser {
+  employeeID?: string;
   employeeId?: string;
+  EmployeeID?: string;
+  empId?: string;
+  name?: string;
+  Name?: string;
   firstName?: string;
   username?: string;
+  preferred_name?: string;
   photoUrl?: string;
+  role?: string;
+  Role?: string;
+  tier?: string;
+  isTrustedPA?: boolean;
 }
 
 interface GalleryModalProps {
@@ -49,6 +61,7 @@ interface GalleryModalProps {
   onClose: () => void;
   currentUser: GalleryUser | null;
   displayNameMode: DisplayNameMode;
+  onOpenAuthModal?: () => void;
   onShowToast?: (type: 'success' | 'warning' | 'error', text: string) => void;
 }
 
@@ -109,11 +122,60 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   onClose,
   currentUser,
   displayNameMode,
+  onOpenAuthModal,
   onShowToast,
 }) => {
-  const activeEmpId = String(currentUser?.employeeId || 'xmelinqu')
+  const activeEmpId = String(
+    currentUser?.employeeID ||
+      currentUser?.employeeId ||
+      currentUser?.EmployeeID ||
+      currentUser?.empId ||
+      ''
+  )
     .trim()
     .toLowerCase();
+
+  const currentDisplayName = useMemo(() => {
+    if (!currentUser) return 'RTS Associate';
+    return resolveDisplayName(displayNameMode, {
+      firstName: currentUser.firstName,
+      name: currentUser.name || currentUser.Name,
+      username: currentUser.username,
+      preferredName: currentUser.preferred_name,
+      employeeId: activeEmpId,
+    });
+  }, [currentUser, displayNameMode, activeEmpId]);
+
+  const hasGalleryAccess = useMemo(() => {
+    if (!activeEmpId) return false;
+    const roleStr = String(
+      currentUser?.role || currentUser?.Role || currentUser?.tier || ''
+    )
+      .trim()
+      .toUpperCase();
+    const firstName = String(
+      currentUser?.firstName ||
+        currentUser?.name ||
+        currentUser?.Name ||
+        currentDisplayName
+    )
+      .trim()
+      .split(/\s+/)[0]
+      .toLowerCase();
+    const isT1 =
+      !roleStr ||
+      roleStr === 'T1' ||
+      roleStr.includes('TIER 1') ||
+      roleStr.includes('TIER1') ||
+      roleStr.includes('ASSOCIATE') ||
+      roleStr.includes('USER') ||
+      roleStr.includes('MEMBER');
+    const isTrustedPA =
+      Boolean(currentUser?.isTrustedPA) ||
+      TRUSTED_PA_IDS.has(activeEmpId) ||
+      TRUSTED_PA_IDS.has(firstName);
+    return isT1 || isTrustedPA;
+  }, [activeEmpId, currentUser, currentDisplayName]);
 
   const [posts, setPosts] = useState<GalleryPost[]>([]);
   const [isLoadingFeed, setIsLoadingFeed] = useState(false);
@@ -170,6 +232,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   }, []);
 
   const getGalleryFeed = useCallback(async () => {
+    if (!hasGalleryAccess) return;
     setIsLoadingFeed(true);
     setFeedError(null);
     try {
@@ -210,10 +273,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     } finally {
       setIsLoadingFeed(false);
     }
-  }, [runSql]);
+  }, [hasGalleryAccess, runSql]);
 
   const getPostComments = useCallback(
     async (postId: number) => {
+      if (!hasGalleryAccess) return;
       setIsLoadingComments(true);
       try {
         const sql = `
@@ -252,14 +316,14 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         setIsLoadingComments(false);
       }
     },
-    [notify, runSql]
+    [hasGalleryAccess, notify, runSql]
   );
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && hasGalleryAccess) {
       void getGalleryFeed();
     }
-  }, [isOpen, getGalleryFeed]);
+  }, [isOpen, hasGalleryAccess, getGalleryFeed]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -284,7 +348,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
     const cleanId = String(empId || '')
       .trim()
       .toLowerCase();
-    if (currentUser && cleanId === activeEmpId) {
+    if (currentUser && activeEmpId && cleanId === activeEmpId) {
       return resolveDisplayName(displayNameMode, {
         firstName: currentUser.firstName,
         name: dbAuthorName,
@@ -309,6 +373,10 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleCreateNewPost = async () => {
+    if (!hasGalleryAccess || !activeEmpId) {
+      notify('warning', 'T1 or Trusted PA access is required to post.');
+      return;
+    }
     if (!selectedFile || !previewDataUrl) {
       notify('warning', 'Tap "Click to Add a Photo" first.');
       return;
@@ -367,6 +435,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleToggleReaction = async (postId: number, reactionType: string) => {
+    if (!hasGalleryAccess || !activeEmpId) return;
     const safeEmp = escapeSql(activeEmpId);
     const safeType = escapeSql(reactionType.toLowerCase());
     try {
@@ -385,10 +454,11 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleDeletePost = async (postId: number) => {
-    if (!postId) return;
+    if (!hasGalleryAccess || !postId) return;
     try {
+      const safeEmp = escapeSql(activeEmpId);
       await runSql(
-        `DELETE FROM gallery_posts WHERE post_id = ${Number(postId)};`
+        `DELETE FROM gallery_posts WHERE post_id = ${Number(postId)} AND LOWER(employee_id) = '${safeEmp}';`
       );
       await getGalleryFeed();
       notify('success', 'Post deleted.');
@@ -401,14 +471,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleSaveEditedCaption = async () => {
-    if (!editingPost) return;
+    if (!hasGalleryAccess || !editingPost) return;
     setIsSavingCaption(true);
     try {
+      const safeEmp = escapeSql(activeEmpId);
       const safeCaption = escapeSql(editCaptionText.trim());
       await runSql(`
         UPDATE gallery_posts
         SET caption = '${safeCaption}'
-        WHERE post_id = ${Number(editingPost.post_id)};
+        WHERE post_id = ${Number(editingPost.post_id)}
+          AND LOWER(employee_id) = '${safeEmp}';
       `);
       setEditingPost(null);
       setEditCaptionText('');
@@ -425,7 +497,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleDownloadPhoto = async (post: GalleryPost) => {
-    if (!post.image_url) return;
+    if (!hasGalleryAccess || !post.image_url) return;
     try {
       const response = await fetch(post.image_url);
       const blob = await response.blob();
@@ -443,6 +515,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const openCommentsForPost = async (post: GalleryPost) => {
+    if (!hasGalleryAccess) return;
     setActiveCommentPost(post);
     setNewCommentText('');
     setEditingCommentId(null);
@@ -451,7 +524,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleAddPostComment = async () => {
-    if (!activeCommentPost || !newCommentText.trim() || isSubmittingComment)
+    if (
+      !hasGalleryAccess ||
+      !activeCommentPost ||
+      !newCommentText.trim() ||
+      isSubmittingComment
+    )
       return;
     setIsSubmittingComment(true);
     try {
@@ -475,7 +553,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleToggleCommentReaction = async (commentId: number) => {
-    if (!activeCommentPost) return;
+    if (!hasGalleryAccess || !activeCommentPost) return;
     try {
       const safeEmp = escapeSql(activeEmpId);
       await runSql(`
@@ -493,7 +571,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleDeleteComment = async (commentId: number) => {
-    if (!activeCommentPost) return;
+    if (!hasGalleryAccess || !activeCommentPost) return;
     try {
       const safeEmp = escapeSql(activeEmpId);
       await runSql(`
@@ -513,7 +591,12 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
   };
 
   const handleSaveEditedComment = async (commentId: number) => {
-    if (!activeCommentPost || !editCommentText.trim() || isSavingCommentEdit)
+    if (
+      !hasGalleryAccess ||
+      !activeCommentPost ||
+      !editCommentText.trim() ||
+      isSavingCommentEdit
+    )
       return;
     setIsSavingCommentEdit(true);
     try {
@@ -597,28 +680,30 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           </h2>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => void getGalleryFeed()}
-              title="Refresh Gallery"
-              aria-label="Refresh Gallery"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                border: '1px solid #3f3f46',
-                backgroundColor: '#18181b',
-                color: '#e4e4e7',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              ↻
-            </button>
+            {hasGalleryAccess && (
+              <button
+                type="button"
+                onClick={() => void getGalleryFeed()}
+                title="Refresh Gallery"
+                aria-label="Refresh Gallery"
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  border: '1px solid #3f3f46',
+                  backgroundColor: '#18181b',
+                  color: '#e4e4e7',
+                  fontSize: '0.85rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ↻
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -643,505 +728,593 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: 14,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          {/* Upload Composer */}
+        {/* ACCESS DENIED VIEW (T1 & Trusted PAs Only) */}
+        {!hasGalleryAccess ? (
           <div
             style={{
+              margin: 12,
+              minHeight: 320,
               borderRadius: 12,
-              border: '1px solid #27272a',
-              backgroundColor: '#18191d',
-              padding: 12,
+              border: '1px solid #18181b',
+              backgroundColor: '#000000',
+              padding: 20,
               display: 'flex',
               flexDirection: 'column',
-              gap: 12,
+              justifyContent: 'space-between',
+              gap: 16,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'stretch', gap: 12 }}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                style={{ display: 'none' }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <span
                 style={{
-                  width: 96,
-                  height: 112,
-                  flexShrink: 0,
-                  borderRadius: 12,
-                  border: '1px dashed #52525b',
-                  backgroundColor: '#27272a',
-                  color: '#a1a1aa',
-                  fontSize: '0.75rem',
+                  fontSize: '0.88rem',
                   fontWeight: 600,
-                  lineHeight: 1.3,
-                  padding: 6,
-                  cursor: 'pointer',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  textAlign: 'center',
+                  color: '#facc15',
                 }}
               >
-                {previewDataUrl ? (
-                  <img
-                    src={previewDataUrl}
-                    alt="Selected preview"
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      borderRadius: 8,
-                    }}
-                  />
-                ) : (
-                  <span>
-                    Click
-                    <br />
-                    to Add
-                    <br />a<br />
-                    Photo
-                  </span>
-                )}
-              </button>
-
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  gap: 6,
-                }}
-              >
-                <label
+                {activeEmpId
+                  ? 'Access Denied - T1 or Trusted PA Access Required'
+                  : 'Access Denied - Log in or Create an Account'}
+              </span>
+              {onOpenAuthModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuthModal();
+                  }}
+                  title="Log in or Create an Account"
                   style={{
-                    fontSize: '0.75rem',
-                    fontWeight: 800,
-                    color: '#a3e635',
+                    width: 36,
+                    height: 36,
+                    flexShrink: 0,
+                    borderRadius: '50%',
+                    border: '2px solid #facc15',
+                    backgroundColor: 'transparent',
+                    color: '#facc15',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  Caption
-                </label>
-                <textarea
-                  rows={3}
-                  value={newCaption}
-                  onChange={(e) => setNewCaption(e.target.value)}
-                  placeholder="Write a caption for the team..."
-                  style={{
-                    width: '100%',
-                    resize: 'none',
-                    borderRadius: 10,
-                    border: '1px solid #52525b',
-                    backgroundColor: '#e4e4e7',
-                    color: '#18181b',
-                    padding: '8px 10px',
-                    fontSize: '0.85rem',
-                    boxSizing: 'border-box',
-                    outline: 'none',
-                  }}
-                />
-              </div>
+                  <svg
+                    width="20"
+                    height="20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
 
-            <button
-              type="button"
-              disabled={isUploadingPost || !selectedFile}
-              onClick={() => void handleCreateNewPost()}
+            <p
               style={{
-                width: '100%',
-                borderRadius: 10,
-                border: 'none',
-                backgroundColor: '#facc15',
-                color: '#09090b',
-                padding: '10px 14px',
-                fontSize: '0.88rem',
-                fontWeight: 900,
-                cursor:
-                  isUploadingPost || !selectedFile ? 'not-allowed' : 'pointer',
-                opacity: isUploadingPost || !selectedFile ? 0.5 : 1,
+                margin: 0,
+                fontSize: '0.78rem',
+                color: '#94a3b8',
+                lineHeight: 1.45,
               }}
             >
-              {isUploadingPost ? 'Uploading Photo...' : 'Create New Post'}
-            </button>
+              The Gallery is restricted to T1 associates and trusted PAs.
+            </p>
           </div>
-
-          {feedError && (
+        ) : (
+          /* AUTHORIZED GALLERY VIEW */
+          <div
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              padding: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            {/* Upload Composer */}
             <div
               style={{
-                borderRadius: 8,
-                border: '1px solid rgba(248, 113, 113, 0.5)',
-                backgroundColor: 'rgba(127, 29, 29, 0.3)',
-                padding: 10,
-                fontSize: '0.78rem',
-                color: '#fca5a5',
+                borderRadius: 12,
+                border: '1px solid #27272a',
+                backgroundColor: '#18191d',
+                padding: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
               }}
             >
-              {feedError}
-            </div>
-          )}
+              <div style={{ display: 'flex', alignItems: 'stretch', gap: 12 }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  style={{ display: 'none' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    width: 96,
+                    height: 112,
+                    flexShrink: 0,
+                    borderRadius: 12,
+                    border: '1px dashed #52525b',
+                    backgroundColor: '#27272a',
+                    color: '#a1a1aa',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    lineHeight: 1.3,
+                    padding: 6,
+                    cursor: 'pointer',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textAlign: 'center',
+                  }}
+                >
+                  {previewDataUrl ? (
+                    <img
+                      src={previewDataUrl}
+                      alt="Selected preview"
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        borderRadius: 8,
+                      }}
+                    />
+                  ) : (
+                    <span>
+                      Click
+                      <br />
+                      to Add
+                      <br />a<br />
+                      Photo
+                    </span>
+                  )}
+                </button>
 
-          {isLoadingFeed && posts.length === 0 ? (
-            <div
-              style={{
-                padding: '36px 12px',
-                textAlign: 'center',
-                fontSize: '0.78rem',
-                color: '#a1a1aa',
-              }}
-            >
-              Loading gallery feed...
-            </div>
-          ) : posts.length === 0 ? (
-            <div
-              style={{
-                padding: '36px 12px',
-                textAlign: 'center',
-                fontSize: '0.78rem',
-                color: '#a1a1aa',
-              }}
-            >
-              No gallery posts yet. Share the first photo above!
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {posts.map((post) => {
-                const isOwnPost =
-                  String(post.employee_id || '')
-                    .trim()
-                    .toLowerCase() === activeEmpId;
-                const displayAuthor = resolveDisplayAuthor(
-                  post.employee_id,
-                  post.author_name,
-                  post.author_username
-                );
-
-                return (
-                  <div
-                    key={post.post_id}
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <label
                     style={{
-                      borderRadius: 14,
-                      border: '1px solid #27272a',
-                      backgroundColor: '#18191d',
-                      padding: 12,
-                      boxShadow: '0 6px 18px rgba(0, 0, 0, 0.4)',
+                      fontSize: '0.75rem',
+                      fontWeight: 800,
+                      color: '#a3e635',
                     }}
                   >
+                    Caption
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={newCaption}
+                    onChange={(e) => setNewCaption(e.target.value)}
+                    placeholder="Write a caption for the team..."
+                    style={{
+                      width: '100%',
+                      resize: 'none',
+                      borderRadius: 10,
+                      border: '1px solid #52525b',
+                      backgroundColor: '#e4e4e7',
+                      color: '#18181b',
+                      padding: '8px 10px',
+                      fontSize: '0.85rem',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isUploadingPost || !selectedFile}
+                onClick={() => void handleCreateNewPost()}
+                style={{
+                  width: '100%',
+                  borderRadius: 10,
+                  border: 'none',
+                  backgroundColor: '#facc15',
+                  color: '#09090b',
+                  padding: '10px 14px',
+                  fontSize: '0.88rem',
+                  fontWeight: 900,
+                  cursor:
+                    isUploadingPost || !selectedFile ? 'not-allowed' : 'pointer',
+                  opacity: isUploadingPost || !selectedFile ? 0.5 : 1,
+                }}
+              >
+                {isUploadingPost ? 'Uploading Photo...' : 'Create New Post'}
+              </button>
+            </div>
+
+            {feedError && (
+              <div
+                style={{
+                  borderRadius: 8,
+                  border: '1px solid rgba(248, 113, 113, 0.5)',
+                  backgroundColor: 'rgba(127, 29, 29, 0.3)',
+                  padding: 10,
+                  fontSize: '0.78rem',
+                  color: '#fca5a5',
+                }}
+              >
+                {feedError}
+              </div>
+            )}
+
+            {isLoadingFeed && posts.length === 0 ? (
+              <div
+                style={{
+                  padding: '36px 12px',
+                  textAlign: 'center',
+                  fontSize: '0.78rem',
+                  color: '#a1a1aa',
+                }}
+              >
+                Loading gallery feed...
+              </div>
+            ) : posts.length === 0 ? (
+              <div
+                style={{
+                  padding: '36px 12px',
+                  textAlign: 'center',
+                  fontSize: '0.78rem',
+                  color: '#a1a1aa',
+                }}
+              >
+                No gallery posts yet. Share the first photo above!
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {posts.map((post) => {
+                  const isOwnPost =
+                    String(post.employee_id || '')
+                      .trim()
+                      .toLowerCase() === activeEmpId;
+                  const displayAuthor = resolveDisplayAuthor(
+                    post.employee_id,
+                    post.author_name,
+                    post.author_username
+                  );
+
+                  return (
                     <div
+                      key={post.post_id}
                       style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: 12,
+                        borderRadius: 14,
+                        border: '1px solid #27272a',
+                        backgroundColor: '#18191d',
+                        padding: 12,
+                        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.4)',
                       }}
                     >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            fontSize: '0.9rem',
-                            fontWeight: 800,
-                            color: '#f4f4f5',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {displayAuthor}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: '0.7rem',
-                            color: '#a1a1aa',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {post.author_title}
-                        </div>
-
-                        <div
-                          style={{
-                            marginTop: 8,
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 12,
-                          }}
-                        >
-                          <img
-                            src={resolveAvatar(post.author_avatar)}
-                            alt={displayAuthor}
-                            style={{
-                              width: 44,
-                              height: 44,
-                              flexShrink: 0,
-                              borderRadius: 8,
-                              border: '1px solid #3f3f46',
-                              objectFit: 'cover',
-                            }}
-                          />
-
-                          <button
-                            type="button"
-                            onClick={() => void openCommentsForPost(post)}
-                            title="Reactions"
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#e4e4e7',
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              padding: 0,
-                            }}
-                          >
-                            <span>{post.total_reactions}</span>
-                            <span>😀</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void openCommentsForPost(post)}
-                            title="Open comments"
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#e4e4e7',
-                              fontSize: '0.78rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              padding: 0,
-                            }}
-                          >
-                            <span>{post.total_comments}</span>
-                            <span>💬</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void handleDownloadPhoto(post)}
-                            title="Save photo to device"
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#facc15',
-                              cursor: 'pointer',
-                              padding: 4,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <svg
-                              width="18"
-                              height="18"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth={2.2}
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"
-                              />
-                            </svg>
-                          </button>
-                        </div>
-
-                        <div
-                          style={{
-                            marginTop: 6,
-                            fontSize: '0.7rem',
-                            fontWeight: 500,
-                            color: '#a1a1aa',
-                          }}
-                        >
-                          {formatGalleryDate(post.created_at)}
-                        </div>
-                      </div>
-
                       <div
                         style={{
                           display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          flexShrink: 0,
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 12,
                         }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => void openCommentsForPost(post)}
-                          style={{
-                            width: 112,
-                            height: 112,
-                            borderRadius: 12,
-                            border: '1px solid #3f3f46',
-                            backgroundColor: '#18181b',
-                            padding: 0,
-                            overflow: 'hidden',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <img
-                            src={post.image_url}
-                            alt={post.caption || `Post #${post.post_id}`}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
                             style={{
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover',
-                              display: 'block',
+                              fontSize: '0.9rem',
+                              fontWeight: 800,
+                              color: '#f4f4f5',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
                             }}
-                          />
-                        </button>
-                        <span
-                          style={{
-                            marginTop: 4,
-                            fontFamily: 'monospace',
-                            fontSize: '0.65rem',
-                            fontWeight: 600,
-                            color: '#a1a1aa',
-                          }}
-                        >
-                          {post.post_id}
-                        </span>
-                      </div>
-                    </div>
+                          >
+                            {displayAuthor}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.7rem',
+                              color: '#a1a1aa',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {post.author_title}
+                          </div>
 
-                    {/* Six Reaction Buttons */}
-                    <div
-                      style={{
-                        marginTop: 10,
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(6, 1fr)',
-                        gap: 6,
-                      }}
-                    >
-                      {REACTIONS.map((rx) => (
-                        <button
-                          key={rx.type}
-                          type="button"
-                          onClick={() =>
-                            void handleToggleReaction(post.post_id, rx.type)
-                          }
-                          title={rx.label}
-                          aria-label={rx.label}
-                          style={{
-                            height: 32,
-                            borderRadius: 999,
-                            border: '1px solid #3f3f46',
-                            backgroundColor: '#121316',
-                            fontSize: '0.85rem',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {rx.emoji}
-                        </button>
-                      ))}
-                    </div>
+                          <div
+                            style={{
+                              marginTop: 8,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 12,
+                            }}
+                          >
+                            <img
+                              src={resolveAvatar(post.author_avatar)}
+                              alt={displayAuthor}
+                              style={{
+                                width: 44,
+                                height: 44,
+                                flexShrink: 0,
+                                borderRadius: 8,
+                                border: '1px solid #3f3f46',
+                                objectFit: 'cover',
+                              }}
+                            />
 
-                    {/* Caption + Owner Edit / Delete */}
-                    <div
-                      style={{
-                        marginTop: 10,
-                        paddingTop: 8,
-                        borderTop: '1px solid rgba(39, 39, 42, 0.8)',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          flex: 1,
-                          textAlign: 'center',
-                          fontSize: '0.78rem',
-                          lineHeight: 1.45,
-                          color: '#f4f4f5',
-                        }}
-                      >
-                        {post.caption || ''}
-                      </p>
+                            <button
+                              type="button"
+                              onClick={() => void openCommentsForPost(post)}
+                              title="Reactions"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#e4e4e7',
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: 0,
+                              }}
+                            >
+                              <span>{post.total_reactions}</span>
+                              <span>😀</span>
+                            </button>
 
-                      {isOwnPost && (
+                            <button
+                              type="button"
+                              onClick={() => void openCommentsForPost(post)}
+                              title="Open comments"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#e4e4e7',
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: 0,
+                              }}
+                            >
+                              <span>{post.total_comments}</span>
+                              <span>💬</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadPhoto(post)}
+                              title="Save photo to device"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#facc15',
+                                cursor: 'pointer',
+                                padding: 4,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <svg
+                                width="18"
+                                height="18"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth={2.2}
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"
+                                />
+                              </svg>
+                            </button>
+                          </div>
+
+                          <div
+                            style={{
+                              marginTop: 6,
+                              fontSize: '0.7rem',
+                              fontWeight: 500,
+                              color: '#a1a1aa',
+                            }}
+                          >
+                            {formatGalleryDate(post.created_at)}
+                          </div>
+                        </div>
+
                         <div
                           style={{
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 4,
+                            alignItems: 'center',
                             flexShrink: 0,
                           }}
                         >
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingPost(post);
-                              setEditCaptionText(post.caption || '');
-                            }}
-                            title="Edit caption"
+                            onClick={() => void openCommentsForPost(post)}
                             style={{
-                              background: 'transparent',
-                              border: 'none',
+                              width: 112,
+                              height: 112,
+                              borderRadius: 12,
+                              border: '1px solid #3f3f46',
+                              backgroundColor: '#18181b',
+                              padding: 0,
+                              overflow: 'hidden',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <img
+                              src={post.image_url}
+                              alt={post.caption || `Post #${post.post_id}`}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                display: 'block',
+                              }}
+                            />
+                          </button>
+                          <span
+                            style={{
+                              marginTop: 4,
+                              fontFamily: 'monospace',
+                              fontSize: '0.65rem',
+                              fontWeight: 600,
                               color: '#a1a1aa',
-                              cursor: 'pointer',
-                              padding: 4,
-                              fontSize: '0.8rem',
                             }}
                           >
-                            ✏️
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeletePost(post.post_id)}
-                            title="Delete post"
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#f87171',
-                              cursor: 'pointer',
-                              padding: 4,
-                              fontSize: '0.8rem',
-                            }}
-                          >
-                            🗑️
-                          </button>
+                            {post.post_id}
+                          </span>
                         </div>
-                      )}
+                      </div>
+
+                      {/* Six Reaction Buttons */}
+                      <div
+                        style={{
+                          marginTop: 10,
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(6, 1fr)',
+                          gap: 6,
+                        }}
+                      >
+                        {REACTIONS.map((rx) => (
+                          <button
+                            key={rx.type}
+                            type="button"
+                            onClick={() =>
+                              void handleToggleReaction(post.post_id, rx.type)
+                            }
+                            title={rx.label}
+                            aria-label={rx.label}
+                            style={{
+                              height: 32,
+                              borderRadius: 999,
+                              border: '1px solid #3f3f46',
+                              backgroundColor: '#121316',
+                              fontSize: '0.85rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {rx.emoji}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Caption + Owner Edit / Delete */}
+                      <div
+                        style={{
+                          marginTop: 10,
+                          paddingTop: 8,
+                          borderTop: '1px solid rgba(39, 39, 42, 0.8)',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <p
+                          style={{
+                            margin: 0,
+                            flex: 1,
+                            textAlign: 'center',
+                            fontSize: '0.78rem',
+                            lineHeight: 1.45,
+                            color: '#f4f4f5',
+                          }}
+                        >
+                          {post.caption || ''}
+                        </p>
+
+                        {isOwnPost && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              flexShrink: 0,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPost(post);
+                                setEditCaptionText(post.caption || '');
+                              }}
+                              title="Edit caption"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#a1a1aa',
+                                cursor: 'pointer',
+                                padding: 4,
+                                fontSize: '0.8rem',
+                              }}
+                            >
+                              ✏️
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePost(post.post_id)}
+                              title="Delete post"
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#f87171',
+                                cursor: 'pointer',
+                                padding: 4,
+                                fontSize: '0.8rem',
+                              }}
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Edit Caption Modal */}
-      {editingPost && (
+      {hasGalleryAccess && editingPost && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1251,7 +1424,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
       )}
 
       {/* Full-Size Photo & Comments Modal */}
-      {activeCommentPost && (
+      {hasGalleryAccess && activeCommentPost && (
         <div
           role="dialog"
           aria-modal="true"

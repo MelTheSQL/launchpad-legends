@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import type { LangCode } from '../types/app';
 import {
   ATTRIBUTIONS_BTN_LABELS,
   DOWNLOAD_APP_BTN_LABELS,
 } from '../data/infoModals';
 
-export type FooterNavTab = 'home' | 'tbd' | 'settings' | 'db';
+export type FooterNavTab = 'home' | 'van_vin' | 'tbd' | 'settings' | 'db';
 
 interface AppFooterProps {
   lang: LangCode;
@@ -14,6 +15,7 @@ interface AppFooterProps {
   onSelectTab?: (tab: FooterNavTab) => void;
   onGoHome: () => void;
   onOpenAddVehicleModal: () => void;
+  onOpenVanVinModal?: () => void;
   onOpenTbdAction?: () => void;
   onOpenViewProfileModal: () => void;
   onOpenLeaderboardModal: () => void;
@@ -38,6 +40,15 @@ const ADD_VEHICLE_LABELS: Record<LangCode, string> = {
   ht: 'Ajoute machin',
   hi: 'वाहन जोड़ें',
   ur: 'گاڑی شامل کریں',
+};
+
+const VAN_VIN_LABELS: Record<LangCode, string> = {
+  en: 'Log Van + Partial VIN',
+  es: 'Registrar furgón y VIN parcial',
+  fr: 'Enregistrer fourgon + VIN partiel',
+  ht: 'Anrejistre kamyonèt + VIN pasyèl',
+  hi: 'वैन + आंशिक VIN दर्ज करें',
+  ur: 'وین + جزوی VIN درج کریں',
 };
 
 const VIEW_PROFILE_LABELS: Record<LangCode, string> = {
@@ -66,6 +77,7 @@ export function AppFooter({
   onSelectTab,
   onGoHome,
   onOpenAddVehicleModal,
+  onOpenVanVinModal,
   onOpenTbdAction,
   onOpenViewProfileModal,
   onOpenLeaderboardModal,
@@ -73,8 +85,11 @@ export function AppFooter({
   onOpenDbModal,
   onOpenAttributionsModal,
 }: AppFooterProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
   const statusCopy = PROXY_STATUS_LABELS[lang] || PROXY_STATUS_LABELS.en;
   const addVehicleLabel = ADD_VEHICLE_LABELS[lang] || ADD_VEHICLE_LABELS.en;
+  const vanVinLabel = VAN_VIN_LABELS[lang] || VAN_VIN_LABELS.en;
   const viewProfileLabel = VIEW_PROFILE_LABELS[lang] || VIEW_PROFILE_LABELS.en;
   const leaderboardLabel = LEADERBOARD_LABELS[lang] || LEADERBOARD_LABELS.en;
   const downloadLabel =
@@ -85,6 +100,54 @@ export function AppFooter({
   const iconColor = (tab: FooterNavTab) =>
     activeTab === tab ? '#fde047' : '#eab308';
 
+  const handleOpenVanVin = () => {
+    onSelectTab?.('van_vin');
+    if (onOpenVanVinModal) {
+      onOpenVanVinModal();
+    } else {
+      onOpenTbdAction?.();
+    }
+  };
+
+  if (isCollapsed) {
+    return (
+      <footer
+        style={{
+          position: 'sticky',
+          bottom: 8,
+          zIndex: 900,
+          display: 'flex',
+          justifyContent: 'flex-end',
+          padding: '0 10px',
+          pointerEvents: 'none',
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setIsCollapsed(false)}
+          aria-label="Expand footer"
+          title="Expand footer"
+          style={{
+            pointerEvents: 'auto',
+            backgroundColor: '#0b0d12',
+            border: '1px solid #334155',
+            borderRadius: 999,
+            color: '#eab308',
+            fontSize: '0.76rem',
+            fontWeight: 700,
+            padding: '6px 12px',
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          ▲ Bar
+        </button>
+      </footer>
+    );
+  }
+
   return (
     <footer
       style={{
@@ -93,29 +156,35 @@ export function AppFooter({
         zIndex: 900,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
-        marginTop: 14,
-        paddingTop: 6,
+        gap: 6,
+        marginTop: 10,
+        padding: '6px 8px 8px',
         backgroundColor: '#0d0d0d',
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        fontFamily:
+          "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
     >
-      {/* Primary Icon Bar + Download the App */}
+      {/* Primary Icon Bar */}
       <div
         style={{
           backgroundColor: '#040507',
           border: '1px solid #23272f',
           borderRadius: 12,
-          padding: '12px 16px',
+          padding: '9px 10px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
         }}
       >
         <div
           style={{
+            flex: 1,
+            minWidth: 0,
             display: 'grid',
             gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
             alignItems: 'center',
             justifyItems: 'center',
-            gap: 8,
+            gap: 4,
           }}
         >
           {/* 1. Home -> Opens Directory / Home Tab */}
@@ -137,8 +206,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="22"
-              height="22"
+              width="21"
+              height="21"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -150,7 +219,7 @@ export function AppFooter({
             </svg>
           </button>
 
-          {/* 2. Truck Icon -> Opens Add Vehicle Modal */}
+          {/* 2. Truck Icon -> Opens Add Vehicle / VSA */}
           <button
             type="button"
             aria-label={addVehicleLabel}
@@ -166,8 +235,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="24"
-              height="24"
+              width="22"
+              height="22"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -182,34 +251,36 @@ export function AppFooter({
             </svg>
           </button>
 
-          {/* 3. TBD Slot (replaces duplicate chat icon) */}
+          {/* 3. Van + Partial VIN Quick-Log (replaces TBD) */}
           <button
             type="button"
-            aria-label="Feature Slot (TBD)"
-            title="Feature Slot (TBD)"
-            onClick={() => {
-              onSelectTab?.('tbd');
-              onOpenTbdAction?.();
-            }}
+            aria-label={vanVinLabel}
+            title={vanVinLabel}
+            onClick={handleOpenVanVin}
             style={{
-              background: 'transparent',
-              border: '1px dashed rgba(234, 179, 8, 0.45)',
+              background:
+                activeTab === 'van_vin'
+                  ? 'rgba(234, 179, 8, 0.16)'
+                  : 'transparent',
+              border: '1px solid rgba(234, 179, 8, 0.5)',
               borderRadius: 7,
-              color: iconColor('tbd'),
+              color: iconColor('van_vin'),
               cursor: 'pointer',
-              padding: '3px 6px',
-              fontSize: '0.68rem',
+              padding: '3px 5px',
+              fontSize: '0.64rem',
               fontWeight: 800,
-              letterSpacing: '0.04em',
+              letterSpacing: '0.02em',
+              lineHeight: 1.1,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              whiteSpace: 'nowrap',
             }}
           >
-            TBD
+            VIN+
           </button>
 
-          {/* 4. Profile Card -> Opens modalViewProfile (replaces gallery icon) */}
+          {/* 4. Profile Card -> Opens modalViewProfile */}
           <button
             type="button"
             aria-label={viewProfileLabel}
@@ -225,8 +296,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="24"
-              height="24"
+              width="22"
+              height="22"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -257,8 +328,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="22"
-              height="22"
+              width="21"
+              height="21"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -288,8 +359,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="22"
-              height="22"
+              width="21"
+              height="21"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -322,8 +393,8 @@ export function AppFooter({
             }}
           >
             <svg
-              width="24"
-              height="24"
+              width="22"
+              height="22"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -340,43 +411,39 @@ export function AppFooter({
           </button>
         </div>
 
-        {/* Download the App link aligned right */}
-        <div
+        {/* Collapse button so games & info tabs have full height */}
+        <button
+          type="button"
+          onClick={() => setIsCollapsed(true)}
+          aria-label="Collapse footer"
+          title="Collapse footer"
           style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            marginTop: 8,
+            background: '#141418',
+            border: '1px solid #2a2f3a',
+            borderRadius: 7,
+            color: '#94a3b8',
+            cursor: 'pointer',
+            padding: '4px 7px',
+            fontSize: '0.72rem',
+            fontWeight: 700,
+            flexShrink: 0,
           }}
         >
-          <button
-            type="button"
-            onClick={onOpenDownloadModal}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#eab308',
-              fontSize: '0.92rem',
-              fontWeight: 500,
-              cursor: 'pointer',
-              padding: 0,
-            }}
-          >
-            {downloadLabel}
-          </button>
-        </div>
+          ▼
+        </button>
       </div>
 
-      {/* Status & Version Bar + Attributions & Licenses */}
+      {/* Status & Version Bar + Download the App + Attributions & Licenses */}
       <div
         style={{
           backgroundColor: '#040507',
           border: '1px solid #1e222a',
           borderRadius: 12,
-          padding: '12px 16px',
+          padding: '8px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 10,
           flexWrap: 'wrap',
         }}
       >
@@ -384,15 +451,16 @@ export function AppFooter({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
-            fontSize: '0.92rem',
+            gap: 8,
+            fontSize: '0.8rem',
             flexWrap: 'wrap',
+            minWidth: 0,
           }}
         >
           <span
             style={{
-              width: 9,
-              height: 9,
+              width: 8,
+              height: 8,
               borderRadius: '50%',
               backgroundColor: proxyOperational ? '#22c55e' : '#ef4444',
               boxShadow: proxyOperational
@@ -409,21 +477,46 @@ export function AppFooter({
           <span style={{ color: '#94a3b8' }}>{versionLabel}</span>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenAttributionsModal}
+        <div
           style={{
-            background: 'transparent',
-            border: 'none',
-            color: '#eab308',
-            fontSize: '0.92rem',
-            fontWeight: 500,
-            cursor: 'pointer',
-            padding: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
           }}
         >
-          {attributionsLabel}
-        </button>
+          <button
+            type="button"
+            onClick={onOpenDownloadModal}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#eab308',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            {downloadLabel}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAttributionsModal}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#eab308',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            {attributionsLabel}
+          </button>
+        </div>
       </div>
     </footer>
   );

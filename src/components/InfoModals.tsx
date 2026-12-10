@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import type { LangCode } from '../types/app';
 import {
   ATTRIBUTIONS_BTN_LABELS,
@@ -9,7 +9,12 @@ import {
   type DbPreviewStats,
   type DbPreviewTranslations,
 } from '../data/infoModals';
+import { runTidbQuery } from '../lib/tidbProxy';
 import { HtmlBlock } from './HtmlBlock';
+import {
+  LiveSampleQueryDrawer,
+  RANDOM_DB_QUERIES,
+} from './LiveSampleQueryDrawer';
 
 export type ActiveInfoModal = 'download' | 'db' | 'attributions' | null;
 
@@ -35,6 +40,54 @@ export function InfoModals({
   showTriggerButtons = true,
 }: InfoModalsProps) {
   const [zoomedUrl, setZoomedUrl] = useState<string | null>(null);
+
+  // Self-contained state for the LiveSampleQueryDrawer inside the DB Preview modal
+  const [selectedTableKey, setSelectedTableKey] = useState<string>(
+    RANDOM_DB_QUERIES[0]?.key || 'vehicles'
+  );
+  const [queryLabel, setQueryLabel] = useState<string>(
+    RANDOM_DB_QUERIES[0]?.label || 'Vehicles'
+  );
+  const [querySql, setQuerySql] = useState<string>(
+    RANDOM_DB_QUERIES[0]?.sql || ''
+  );
+  const [queryRows, setQueryRows] = useState<Record<string, unknown>[]>([]);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [isRunningQuery, setIsRunningQuery] = useState<boolean>(false);
+
+  const handleRunSampleQuery = useCallback(
+    async (tableKey?: string, randomPick = false) => {
+      let chosen =
+        RANDOM_DB_QUERIES.find((q) => q.key === (tableKey || selectedTableKey)) ||
+        RANDOM_DB_QUERIES[0];
+
+      if (randomPick && RANDOM_DB_QUERIES.length > 1) {
+        const pool = RANDOM_DB_QUERIES.filter((q) => q.key !== selectedTableKey);
+        chosen = pool[Math.floor(Math.random() * pool.length)] || chosen;
+      }
+
+      if (!chosen) return;
+
+      setSelectedTableKey(chosen.key);
+      setQueryLabel(chosen.label);
+      setQuerySql(chosen.sql);
+      setQueryError(null);
+      setIsRunningQuery(true);
+
+      try {
+        const rows = await runTidbQuery<Record<string, unknown>>(chosen.sql);
+        setQueryRows(Array.isArray(rows) ? rows : []);
+      } catch (err) {
+        setQueryRows([]);
+        setQueryError(
+          err instanceof Error ? err.message : 'Unable to execute sample query.'
+        );
+      } finally {
+        setIsRunningQuery(false);
+      }
+    },
+    [selectedTableKey]
+  );
 
   useEffect(() => {
     if (!activeModal) {
@@ -224,13 +277,27 @@ export function InfoModals({
             {activeModal === 'download' && <HtmlBlock html={getDownloadAppHtml(lang)} />}
 
             {activeModal === 'db' && (
-              <div onClick={handleDbBodyClick}>
-                <HtmlBlock
-                  html={getDbPreviewHtml({
-                    stats: dbStats,
-                    translations: dbTranslations,
-                    theme,
-                  })}
+              <div>
+                <div onClick={handleDbBodyClick}>
+                  <HtmlBlock
+                    html={getDbPreviewHtml({
+                      stats: dbStats,
+                      translations: dbTranslations,
+                      theme,
+                    })}
+                  />
+                </div>
+
+                <LiveSampleQueryDrawer
+                  isOpen={activeModal === 'db'}
+                  defaultExpanded={false}
+                  selectedTableKey={selectedTableKey}
+                  queryLabel={queryLabel}
+                  querySql={querySql}
+                  queryRows={queryRows}
+                  queryError={queryError}
+                  isRunning={isRunningQuery}
+                  onRunQuery={handleRunSampleQuery}
                 />
               </div>
             )}

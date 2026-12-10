@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const general: Record<LangCode, string> = {
   en: `
 <div class="gen-wrap">

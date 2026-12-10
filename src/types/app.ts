@@ -42,7 +42,6 @@ export type MainTabId =
   | 'info'
   | 'debrief'
   | 'safari'
-  | 'belt'
   | 'cart'
   | 'tetris';
 

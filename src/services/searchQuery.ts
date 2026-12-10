@@ -41,7 +41,7 @@ export function buildUnifiedSearchStatement(rawInput: string): string {
       CONVERT('Node' USING utf8mb4) AS entity_type,
       CONVERT(Site USING utf8mb4) AS identifier,
       CONVERT(CONCAT(Site, ' • ', IFNULL(Location, 'Facility')) USING utf8mb4) AS title,
-      CONVERT(CONCAT('Location: ', IFNULL(Location, 'N/A'), ' &nbsp;|&nbsp; Type: ', IFNULL(Type, 'N/A')) USING utf8mb4) AS preview_details,
+      CONVERT(CONCAT('Location: ', IFNULL(Location, 'N/A'), '  •  Type: ', IFNULL(Type, 'N/A')) USING utf8mb4) AS preview_details,
       CONVERT(CONCAT(
         'Site Code: ', IFNULL(Site, 'N/A'),
         '<br>Type: ', IFNULL(Type, 'N/A'),
@@ -74,7 +74,7 @@ export function buildUnifiedSearchStatement(rawInput: string): string {
       CONVERT('Vehicle' USING utf8mb4) AS entity_type,
       CONVERT(v.VIN USING utf8mb4) AS identifier,
       CONVERT(CONCAT(IFNULL(v.VanNumber, 'Unknown Van'), ' (', IFNULL(v.DSP, 'Unassigned DSP'), ')') USING utf8mb4) AS title,
-      CONVERT(CONCAT('VIN: ', IFNULL(v.VIN, 'N/A'), '<br>DSP: ', IFNULL(v.DSP, 'N/A')) USING utf8mb4) AS preview_details,
+      CONVERT(CONCAT('VIN: ', IFNULL(v.VIN, 'N/A'), '  •  DSP: ', IFNULL(v.DSP, 'N/A')) USING utf8mb4) AS preview_details,
       CONVERT(CONCAT(
         'VIN: ', IFNULL(v.VIN, 'N/A'), '<br>',
         'DSP: ', IFNULL(v.DSP, 'N/A'), '<br>',
@@ -108,7 +108,7 @@ export function buildUnifiedSearchStatement(rawInput: string): string {
       CONVERT('DSP' USING utf8mb4) AS entity_type,
       CONVERT(ID USING utf8mb4) AS identifier,
       CONVERT(CONCAT(Name, ' (', ID, ')') USING utf8mb4) AS title,
-      CONVERT(CONCAT('DSP Code: ', IFNULL(ID, 'N/A'), ' &nbsp;|&nbsp; USDOT: ', IFNULL(CAST(USDOT AS CHAR), 'N/A')) USING utf8mb4) AS preview_details,
+      CONVERT(CONCAT('DSP Code: ', IFNULL(ID, 'N/A'), '  •  USDOT: ', IFNULL(CAST(USDOT AS CHAR), 'N/A')) USING utf8mb4) AS preview_details,
       CONVERT(CONCAT(
         'DSP ID: ', IFNULL(ID, 'N/A'),
         '<br>Company Name: ', IFNULL(Name, 'N/A'),
@@ -131,7 +131,7 @@ export function buildUnifiedSearchStatement(rawInput: string): string {
       CONVERT('Leadership' USING utf8mb4) AS entity_type,
       CONVERT(l.EmployeeID USING utf8mb4) AS identifier,
       CONVERT(l.Name USING utf8mb4) AS title,
-      CONVERT(CONCAT('ID: ', IFNULL(l.EmployeeID, 'N/A'), ' &nbsp;|&nbsp; Rank: ', IFNULL(l.Level, IFNULL(l.Title, 'Leadership'))) USING utf8mb4) AS preview_details,
+      CONVERT(CONCAT('ID: ', IFNULL(l.EmployeeID, 'N/A'), '  •  Rank: ', IFNULL(l.Level, IFNULL(l.Title, 'Leadership'))) USING utf8mb4) AS preview_details,
       CONVERT(CONCAT(
         'Employee ID: ', IFNULL(l.EmployeeID, 'N/A'),
         '<br>Title: ', IFNULL(l.Title, 'N/A'),
@@ -159,7 +159,7 @@ export function buildUnifiedSearchStatement(rawInput: string): string {
       CONVERT('Employee' USING utf8mb4) AS entity_type,
       CONVERT(e.EmployeeID USING utf8mb4) AS identifier,
       CONVERT(e.Name USING utf8mb4) AS title,
-      CONVERT(CONCAT('ID: ', IFNULL(e.EmployeeID, 'N/A'), ' &nbsp;|&nbsp; Rank: ', IFNULL(e.Role, 'Associate')) USING utf8mb4) AS preview_details,
+      CONVERT(CONCAT('ID: ', IFNULL(e.EmployeeID, 'N/A'), '  •  Rank: ', IFNULL(e.Role, 'Associate')) USING utf8mb4) AS preview_details,
       CONVERT(CONCAT(
         'Employee ID: ', IFNULL(e.EmployeeID, 'N/A'),
         '<br>Role / Rank: ', IFNULL(e.Role, 'N/A'),

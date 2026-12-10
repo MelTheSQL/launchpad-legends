@@ -21,16 +21,19 @@ const QR_TABS = [
 interface QrCodesModalProps {
   isOpen: boolean;
   onClose: () => void;
-  t: UiDictionary;
+  t?: Partial<UiDictionary> & Record<string, string>;
 }
 
 export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
-  const [selectedTabId, setSelectedTabId] = useState<(typeof QR_TABS)[number]['id']>('induct');
+  const [selectedTabId, setSelectedTabId] =
+    useState<(typeof QR_TABS)[number]['id']>('induct');
   const [isPalletModeOpen, setIsPalletModeOpen] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
-  const currentTab = QR_TABS.find((tab) => tab.id === selectedTabId) ?? QR_TABS[0];
+  const currentTab =
+    QR_TABS.find((tab) => tab.id === selectedTabId) ?? QR_TABS[0];
+  const cancelLabel = t?.btnCancel || 'Close';
 
   return (
     <div
@@ -70,7 +73,13 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
             marginBottom: 12,
           }}
         >
-          <span style={{ fontWeight: 800, fontSize: '0.95rem', color: '#ccff00' }}>
+          <span
+            style={{
+              fontWeight: 800,
+              fontSize: '0.95rem',
+              color: '#ccff00',
+            }}
+          >
             QR CODES
           </span>
           <button
@@ -86,7 +95,7 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
               cursor: 'pointer',
             }}
           >
-            {t.btnCancel}
+            {cancelLabel}
           </button>
         </div>
 
@@ -153,7 +162,7 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
         <PalletModeModal
           isOpen={isPalletModeOpen}
           onClose={() => setIsPalletModeOpen(false)}
-          t={t}
+          t={t as UiDictionary}
         />
       </div>
     </div>

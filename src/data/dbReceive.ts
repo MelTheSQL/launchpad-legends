@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const receive: Record<LangCode, string> = {
   en: `<style>
   .rcv-wrap {

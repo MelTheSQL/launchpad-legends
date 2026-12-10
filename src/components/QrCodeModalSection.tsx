@@ -3,11 +3,19 @@ import type { LangCode, QrTabItem } from '../types/app';
 import type { UiDictionary } from '../data/dictionary';
 import { HtmlBlock } from './HtmlBlock';
 
+type LocalizedText = string | Partial<Record<LangCode | string, string>> | undefined;
+
 interface QrCodeModalSectionProps {
   lang: LangCode;
   t: UiDictionary;
   tabs: QrTabItem[];
   triggerButtonLabel?: string;
+}
+
+function resolveLocalized(value: LocalizedText, lang: LangCode): string {
+  if (!value) return '';
+  if (typeof value === 'string') return value;
+  return value[lang] || value.en || Object.values(value)[0] || '';
 }
 
 export function QrCodeModalSection({
@@ -25,21 +33,24 @@ export function QrCodeModalSection({
     return null;
   }
 
-  const tabHtml = activeTab.html[lang] || activeTab.html.en || '';
+  const extendedTab = activeTab as QrTabItem & {
+    modalTitle?: LocalizedText;
+    modalHtml?: LocalizedText;
+  };
+
+  const tabHtml = resolveLocalized(extendedTab.html as LocalizedText, lang);
+  const activeLabel = resolveLocalized(extendedTab.label as LocalizedText, lang);
   const modalTitle =
-    activeTab.modalTitle?.[lang] ||
-    activeTab.modalTitle?.en ||
-    activeTab.label[lang] ||
-    activeTab.label.en;
+    resolveLocalized(extendedTab.modalTitle, lang) || activeLabel;
   const modalBodyHtml =
-    activeTab.modalHtml?.[lang] || activeTab.modalHtml?.en || tabHtml;
+    resolveLocalized(extendedTab.modalHtml, lang) || tabHtml;
 
   return (
     <div className="ll-qr-shell">
       <div className="ll-qr-tabs" role="tablist">
         {tabs.map((tab) => {
           const isSelected = tab.id === activeTab.id;
-          const label = tab.label[lang] || tab.label.en;
+          const label = resolveLocalized(tab.label as LocalizedText, lang);
           return (
             <button
               key={tab.id}

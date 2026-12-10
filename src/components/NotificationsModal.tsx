@@ -1,10 +1,75 @@
-// src/components/NotificationsModal.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  AppNotification,
+  clearAllNotifications,
+  deleteNotification,
   markNotificationRead,
   translateTextMyMemory,
 } from '../services/chatAndNotifApi';
+import type { AppNotification } from '../services/chatAndNotifApi';
+
+export interface LoadPopupBroadcast {
+  id: string;
+  title: string;
+  body: string;
+  popUpOnLoad: boolean;
+}
+
+const POPUP_BROADCAST_STORAGE_KEY = 'll_load_popup_broadcast';
+const DISMISSED_POPUP_ID_KEY = 'll_dismissed_popup_broadcast_id';
+
+export function getSavedLoadPopupBroadcast(): LoadPopupBroadcast | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(POPUP_BROADCAST_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LoadPopupBroadcast;
+    if (!parsed?.popUpOnLoad || (!parsed.title && !parsed.body)) return null;
+
+    const dismissedId = window.localStorage.getItem(DISMISSED_POPUP_ID_KEY);
+    if (dismissedId && dismissedId === parsed.id) return null;
+
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLoadPopupBroadcast(
+  title: string,
+  body: string,
+  popUpOnLoad: boolean
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!popUpOnLoad || (!title.trim() && !body.trim())) {
+      window.localStorage.removeItem(POPUP_BROADCAST_STORAGE_KEY);
+      return;
+    }
+    const id = `${Date.now()}-${title.trim().slice(0, 24)}`;
+    const payload: LoadPopupBroadcast = {
+      id,
+      title: title.trim(),
+      body: body.trim(),
+      popUpOnLoad: true,
+    };
+    window.localStorage.setItem(
+      POPUP_BROADCAST_STORAGE_KEY,
+      JSON.stringify(payload)
+    );
+    window.localStorage.removeItem(DISMISSED_POPUP_ID_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function dismissLoadPopupBroadcast(id: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DISMISSED_POPUP_ID_KEY, id);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface NotificationsModalProps {
   isOpen: boolean;
@@ -12,8 +77,19 @@ interface NotificationsModalProps {
   notifications: AppNotification[];
   onRefreshNotifications: () => Promise<void>;
   selectedLang: string;
+  currentEmpId?: string;
+  isAdminUser?: boolean;
+  broadcastTitle?: string;
+  broadcastBody?: string;
+  isSendingBroadcast?: boolean;
+  onChangeBroadcastTitle?: (val: string) => void;
+  onChangeBroadcastBody?: (val: string) => void;
+  onSendBroadcast?: (popUpOnLoad: boolean) => Promise<void> | void;
   onOpenPostComments: (postId: number) => void;
-  onOpenChatFromNotification: (opts: { tab: 'GROUP' | 'DM'; senderEmpId?: string }) => void;
+  onOpenChatFromNotification: (opts: {
+    tab: 'GROUP' | 'DM';
+    senderEmpId?: string;
+  }) => void;
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
@@ -22,6 +98,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   notifications,
   onRefreshNotifications,
   selectedLang,
+  currentEmpId = 'xmelinqu',
+  isAdminUser = false,
+  broadcastTitle = '',
+  broadcastBody = '',
+  isSendingBroadcast = false,
+  onChangeBroadcastTitle,
+  onChangeBroadcastBody,
+  onSendBroadcast,
   onOpenPostComments,
   onOpenChatFromNotification,
 }) => {
@@ -29,13 +113,30 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     Record<number, { title: string; body: string }>
   >({});
   const [translatingId, setTranslatingId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [isClearingAll, setIsClearingAll] = useState<boolean>(false);
+  const [popUpOnLoad, setPopUpOnLoad] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const handleTranslate = async (e: React.MouseEvent, notif: AppNotification) => {
+  const targetLang = selectedLang && selectedLang !== 'en' ? selectedLang : 'es';
+
+  const handleTranslate = async (
+    e: React.MouseEvent,
+    notif: AppNotification
+  ) => {
     e.stopPropagation();
     const id = notif.notification_id;
-    if (!id || selectedLang === 'en') return;
+    if (!id) return;
 
     if (notifTranslations[id]) {
       const next = { ...notifTranslations };
@@ -47,12 +148,53 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     setTranslatingId(id);
     try {
       const [tTitle, tBody] = await Promise.all([
-        notif.title ? translateTextMyMemory(notif.title, selectedLang) : Promise.resolve(''),
-        notif.body ? translateTextMyMemory(notif.body, selectedLang) : Promise.resolve(''),
+        notif.title
+          ? translateTextMyMemory(notif.title, targetLang)
+          : Promise.resolve(''),
+        notif.body
+          ? translateTextMyMemory(notif.body, targetLang)
+          : Promise.resolve(''),
       ]);
-      setNotifTranslations((prev) => ({ ...prev, [id]: { title: tTitle, body: tBody } }));
+      setNotifTranslations((prev) => ({
+        ...prev,
+        [id]: { title: tTitle, body: tBody },
+      }));
     } finally {
       setTranslatingId(null);
+    }
+  };
+
+  const handleDeleteOne = async (
+    e: React.MouseEvent,
+    notif: AppNotification
+  ) => {
+    e.stopPropagation();
+    const id = Number(notif.notification_id);
+    if (!id) return;
+
+    setBusyId(id);
+    try {
+      await deleteNotification(id);
+      setNotifTranslations((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      await onRefreshNotifications();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (notifications.length === 0 || isClearingAll) return;
+    setIsClearingAll(true);
+    try {
+      await clearAllNotifications(currentEmpId);
+      setNotifTranslations({});
+      await onRefreshNotifications();
+    } finally {
+      setIsClearingAll(false);
     }
   };
 
@@ -69,66 +211,361 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
     } else if (row.reference_type === 'dm') {
       onOpenChatFromNotification({
         tab: 'DM',
-        senderEmpId: String(row.actor_employee_id || '').trim().toLowerCase(),
+        senderEmpId: String(row.actor_employee_id || '')
+          .trim()
+          .toLowerCase(),
       });
     } else if (row.reference_type === 'group_chat') {
       onOpenChatFromNotification({ tab: 'GROUP' });
     }
   };
 
+  const handleBroadcastSubmit = async () => {
+    if (!onSendBroadcast || isSendingBroadcast) return;
+    saveLoadPopupBroadcast(broadcastTitle, broadcastBody, popUpOnLoad);
+    await onSendBroadcast(popUpOnLoad);
+    setPopUpOnLoad(false);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#121316] text-zinc-100 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-          <h2 className="text-base font-extrabold tracking-wide text-lime-200">NOTIFICATIONS</h2>
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-600 text-xs text-zinc-300 hover:bg-zinc-800"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notifications"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 10005,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 468,
+          borderRadius: 12,
+          border: '1px solid #27272a',
+          backgroundColor: '#121316',
+          color: '#f4f4f5',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.85)',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            borderBottom: '1px solid #27272a',
+            padding: '12px 16px',
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              fontSize: '0.95rem',
+              fontWeight: 800,
+              letterSpacing: '0.04em',
+              color: '#d9f99d',
+            }}
           >
-            ✕
-          </button>
+            NOTIFICATIONS
+          </h2>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {notifications.length > 0 && (
+              <button
+                type="button"
+                disabled={isClearingAll}
+                onClick={() => {
+                  void handleClearAll();
+                }}
+                style={{
+                  borderRadius: 6,
+                  border: '1px solid rgba(248, 113, 113, 0.45)',
+                  backgroundColor: 'rgba(127, 29, 29, 0.25)',
+                  padding: '4px 8px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: '#fca5a5',
+                  cursor: 'pointer',
+                }}
+              >
+                {isClearingAll ? 'Clearing...' : 'Clear All'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Notifications"
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                border: '1px solid #52525b',
+                backgroundColor: 'transparent',
+                color: '#d4d4d8',
+                fontSize: '0.75rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
-        <div className="max-h-96 space-y-2 overflow-y-auto p-3">
+        <div
+          style={{
+            maxHeight: 360,
+            overflowY: 'auto',
+            padding: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
           {notifications.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-400">No notifications yet.</div>
+            <div
+              style={{
+                padding: '32px 12px',
+                textAlign: 'center',
+                fontSize: '0.78rem',
+                color: '#a1a1aa',
+              }}
+            >
+              No notifications yet.
+            </div>
           ) : (
             notifications.map((n) => {
               const tr = notifTranslations[n.notification_id];
               const unread = Number(n.is_unread) === 1;
+              const isBusy =
+                translatingId === n.notification_id ||
+                busyId === n.notification_id;
+
               return (
                 <div
                   key={n.notification_id}
-                  onClick={() => handleRowClick(n)}
-                  className={`cursor-pointer rounded-lg border p-3 transition ${
-                    unread
-                      ? 'border-lime-500/50 bg-lime-950/20 hover:bg-lime-950/30'
-                      : 'border-zinc-800 bg-zinc-900/70 hover:bg-zinc-800/70'
-                  }`}
+                  onClick={() => void handleRowClick(n)}
+                  style={{
+                    cursor: 'pointer',
+                    borderRadius: 8,
+                    border: unread
+                      ? '1px solid rgba(132, 204, 22, 0.5)'
+                      : '1px solid #27272a',
+                    backgroundColor: unread
+                      ? 'rgba(26, 46, 5, 0.35)'
+                      : 'rgba(24, 24, 27, 0.7)',
+                    padding: 12,
+                  }}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-xs font-bold text-zinc-100">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: '#f4f4f5',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
                       {unread && (
-                        <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-red-500" />
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: '#ef4444',
+                            flexShrink: 0,
+                          }}
+                        />
                       )}
-                      {tr ? tr.title : n.title}
+                      <span>{tr ? tr.title : n.title}</span>
                     </div>
-                    {selectedLang !== 'en' && (
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        flexShrink: 0,
+                      }}
+                    >
                       <button
                         type="button"
-                        onClick={(e) => handleTranslate(e, n)}
-                        className="rounded border border-sky-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 hover:bg-sky-500/10"
+                        disabled={isBusy}
+                        onClick={(e) => void handleTranslate(e, n)}
+                        title="Translate notification"
+                        style={{
+                          borderRadius: 4,
+                          border: '1px solid rgba(56, 189, 248, 0.4)',
+                          backgroundColor: 'transparent',
+                          padding: '2px 6px',
+                          fontSize: '0.68rem',
+                          fontWeight: 600,
+                          color: '#38bdf8',
+                          cursor: 'pointer',
+                        }}
                       >
-                        {translatingId === n.notification_id ? '...' : tr ? 'Original' : '🌐'}
+                        {translatingId === n.notification_id
+                          ? '...'
+                          : tr
+                            ? 'Original'
+                            : '🌐'}
                       </button>
-                    )}
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) => void handleDeleteOne(e, n)}
+                        title="Delete notification"
+                        aria-label="Delete notification"
+                        style={{
+                          borderRadius: 4,
+                          border: '1px solid rgba(248, 113, 113, 0.4)',
+                          backgroundColor: 'transparent',
+                          padding: '2px 6px',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          color: '#f87171',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {busyId === n.notification_id ? '...' : '🗑'}
+                      </button>
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs text-zinc-400">{tr ? tr.body : n.body}</p>
+
+                  <p
+                    style={{
+                      margin: '4px 0 0',
+                      fontSize: '0.76rem',
+                      color: '#a1a1aa',
+                    }}
+                  >
+                    {tr ? tr.body : n.body}
+                  </p>
                 </div>
               );
             })
           )}
         </div>
+
+        {isAdminUser && onSendBroadcast && (
+          <div
+            style={{
+              borderTop: '1px solid #27272a',
+              backgroundColor: '#0c0d10',
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div
+              style={{
+                fontSize: '0.76rem',
+                fontWeight: 800,
+                color: '#facc15',
+              }}
+            >
+              Admin Broadcast (All Users)
+            </div>
+
+            <input
+              type="text"
+              value={broadcastTitle}
+              onChange={(e) => onChangeBroadcastTitle?.(e.target.value)}
+              placeholder="Announcement title..."
+              style={{
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: '1px solid #3f3f46',
+                backgroundColor: '#14151a',
+                color: '#f8fafc',
+                fontSize: '0.8rem',
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={broadcastBody}
+                onChange={(e) => onChangeBroadcastBody?.(e.target.value)}
+                placeholder="Message body..."
+                style={{
+                  flex: 1,
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  border: '1px solid #3f3f46',
+                  backgroundColor: '#14151a',
+                  color: '#f8fafc',
+                  fontSize: '0.8rem',
+                }}
+              />
+              <button
+                type="button"
+                disabled={isSendingBroadcast}
+                onClick={() => {
+                  void handleBroadcastSubmit();
+                }}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: '#eab308',
+                  color: '#050608',
+                  fontWeight: 800,
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                }}
+              >
+                {isSendingBroadcast ? '...' : 'Post'}
+              </button>
+            </div>
+
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.74rem',
+                color: '#cbd5e1',
+                cursor: 'pointer',
+                userSelect: 'none',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={popUpOnLoad}
+                onChange={(e) => setPopUpOnLoad(e.target.checked)}
+              />
+              <span>Pop up on app load for users</span>
+            </label>
+          </div>
+        )}
       </div>
     </div>
   );

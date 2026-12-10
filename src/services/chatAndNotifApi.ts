@@ -132,6 +132,23 @@ export async function notifyNewDirectMessage(
   `);
 }
 
+export async function deleteNotification(notificationId: number): Promise<void> {
+  if (!notificationId) return;
+  await runSql(`
+    DELETE FROM notifications
+    WHERE notification_id = ${Number(notificationId)};
+  `);
+}
+
+export async function clearAllNotifications(empId: string): Promise<void> {
+  const cleanId = esc(empId.trim().toLowerCase());
+  if (!cleanId) return;
+  await runSql(`
+    DELETE FROM notifications
+    WHERE LOWER(TRIM(target_employee_id)) = '${cleanId}';
+  `);
+}
+
 // --- CHAT QUERIES ---
 
 export async function fetchTeammates(): Promise<TeammateOption[]> {

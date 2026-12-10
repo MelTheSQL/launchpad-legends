@@ -1,24 +1,38 @@
+import React from 'react';
 import type { MainTabId } from '../types/app';
 
 interface RtsGamesModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectGameTab: (tab: MainTabId) => void;
+  onSelectGameTab?: (tab: MainTabId) => void;
+  onSelectGame?: (tab: MainTabId) => void;
 }
 
-const GAME_BUTTONS: { tab: MainTabId; label: string; icon: string; color: string }[] = [
+const GAME_BUTTONS: {
+  tab: Extract<MainTabId, 'debrief' | 'safari' | 'cart' | 'tetris'>;
+  label: string;
+  icon: string;
+  color: string;
+}[] = [
   { tab: 'debrief', label: 'Debrief Dilemma', icon: '📋', color: '#ccff00' },
   { tab: 'safari', label: 'DYR7 Safari', icon: '🚐', color: '#fb923c' },
   { tab: 'cart', label: 'SWA is Here!', icon: '🛒', color: '#4ade80' },
   { tab: 'tetris', label: 'Tetris is Not a Verb!', icon: '🧩', color: '#c084fc' },
 ];
 
-export function RtsGamesModal({
+export const RtsGamesModal: React.FC<RtsGamesModalProps> = ({
   isOpen,
   onClose,
   onSelectGameTab,
-}: RtsGamesModalProps) {
+  onSelectGame,
+}) => {
   if (!isOpen) return null;
+
+  const handlePick = (tab: MainTabId) => {
+    onSelectGameTab?.(tab);
+    onSelectGame?.(tab);
+    onClose();
+  };
 
   return (
     <div
@@ -65,6 +79,7 @@ export function RtsGamesModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close RTS Games"
             style={{
               background: 'transparent',
               border: 'none',
@@ -81,10 +96,7 @@ export function RtsGamesModal({
           <button
             key={game.tab}
             type="button"
-            onClick={() => {
-              onSelectGameTab(game.tab);
-              onClose();
-            }}
+            onClick={() => handlePick(game.tab)}
             style={{
               width: '100%',
               display: 'flex',
@@ -108,80 +120,4 @@ export function RtsGamesModal({
       </div>
     </div>
   );
-}
-
-interface NotificationsModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  unreadCount?: number;
-}
-
-export function NotificationsModal({
-  isOpen,
-  onClose,
-  unreadCount = 0,
-}: NotificationsModalProps) {
-  if (!isOpen) return null;
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Notifications"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 14,
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 420,
-          backgroundColor: '#141418',
-          border: '1px solid #2e2e38',
-          borderRadius: 12,
-          padding: 16,
-          color: '#f8fafc',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 12,
-          }}
-        >
-          <strong style={{ color: '#facc15' }}>Notifications</strong>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#f8fafc',
-              fontSize: '1.15rem',
-              cursor: 'pointer',
-            }}
-          >
-            ✕
-          </button>
-        </div>
-        <p style={{ margin: 0, fontSize: '0.9rem', color: '#e4e4e7' }}>
-          {unreadCount > 0
-            ? `You have ${unreadCount} unread notification.`
-            : 'No new notifications.'}
-        </p>
-      </div>
-    </div>
-  );
-}
+};

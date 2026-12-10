@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const layout: Record<LangCode, string> = {
   en: `<style>
 .db-layout-wrap, .db-layout-wrap * {

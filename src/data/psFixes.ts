@@ -1,4 +1,6 @@
-export const fixes: Record<LangCode, string> = { 
+import type { LangCode } from '../types/app';
+
+export const fixes: Record<LangCode, string> = {
   en: `
 <div class="ps-wrap">
   <details class="ps-acc orange">

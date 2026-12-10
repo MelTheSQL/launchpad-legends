@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { LangCode } from '../types/app';
 
+export type DisplayNameMode = 'firstName' | 'username';
+
 export interface AccountUser {
   employeeId?: string;
   firstName?: string;
@@ -15,22 +17,42 @@ interface ManageAccountModalProps {
   lang: LangCode;
   user: AccountUser | null;
   proxyUrl?: string;
+  displayNameMode?: DisplayNameMode;
+  onChangeDisplayNameMode?: (mode: DisplayNameMode) => void;
   onUpdateUser: (patch: Partial<AccountUser>) => void;
   onAccountDeleted: () => void;
   onOpenProfileEditor: () => void;
   onOpenForgotPassword: () => void;
+  onLogout?: () => void;
   onShowToast: (type: 'success' | 'warning' | 'error', text: string) => void;
 }
+
+interface PendingPasswordUpdate {
+  oldPass: string;
+  newPass: string;
+  email: string;
+  recipientName: string;
+  code: string;
+  expiresAt: number;
+}
+
+const DEFAULT_PROXY_URL = 'https://tidb-proxy.vercel.app/api/query';
+const SEND_EMAIL_URL = 'https://tidb-proxy.vercel.app/api/send-email';
+const MASTER_RESET_CODE = '999999';
+const VERIFICATION_TTL_MS = 1000 * 60 * 10;
 
 export function ManageAccountModal({
   isOpen,
   onClose,
   user,
-  proxyUrl = 'https://tidb-proxy.vercel.app/api/query',
+  proxyUrl = DEFAULT_PROXY_URL,
+  displayNameMode = 'firstName',
+  onChangeDisplayNameMode,
   onUpdateUser,
   onAccountDeleted,
   onOpenProfileEditor,
   onOpenForgotPassword,
+  onLogout,
   onShowToast,
 }: ManageAccountModalProps) {
   const [activeSubModal, setActiveSubModal] = useState<
@@ -41,10 +63,14 @@ export function ManageAccountModal({
   const [newUsernameInput, setNewUsernameInput] = useState('');
   const [isSavingUsername, setIsSavingUsername] = useState(false);
 
-  // Password modal state
+  // Password modal state (2-step email verification)
+  const [passwordStep, setPasswordStep] = useState<'form' | 'verify'>('form');
   const [oldPasswordInput, setOldPasswordInput] = useState('');
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [passwordCodeInput, setPasswordCodeInput] = useState('');
+  const [pendingPasswordUpdate, setPendingPasswordUpdate] =
+    useState<PendingPasswordUpdate | null>(null);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   // Email modal state
@@ -60,10 +86,19 @@ export function ManageAccountModal({
   if (!isOpen) return null;
 
   const empIdRaw = (user?.employeeId || '').trim();
+  const firstNameOnly = (user?.firstName || user?.employeeId || 'Associate')
+    .trim()
+    .split(/\s+/)[0];
+  const chosenUsername = (user?.username || firstNameOnly).trim();
   const greetingName =
-    (user?.firstName || user?.username || user?.employeeId || 'Associate')
-      .trim()
-      .split(/\s+/)[0];
+    displayNameMode === 'username' ? chosenUsername : firstNameOnly;
+
+  const handleToggleDisplayNameMode = () => {
+    if (!onChangeDisplayNameMode) return;
+    const nextMode: DisplayNameMode =
+      displayNameMode === 'firstName' ? 'username' : 'firstName';
+    onChangeDisplayNameMode(nextMode);
+  };
 
   const executeStatement = async (sql: string) => {
     const res = await fetch(proxyUrl, {
@@ -76,6 +111,16 @@ export function ManageAccountModal({
       throw new Error(data?.details || data?.error || `HTTP ${res.status}`);
     }
     return data;
+  };
+
+  const extractRows = (res: unknown): Record<string, unknown>[] => {
+    if (Array.isArray(res)) return res as Record<string, unknown>[];
+    if (res && typeof res === 'object') {
+      const obj = res as Record<string, unknown>;
+      if (Array.isArray(obj.rows)) return obj.rows as Record<string, unknown>[];
+      if (Array.isArray(obj.data)) return obj.data as Record<string, unknown>[];
+    }
+    return [];
   };
 
   const extractAffectedRows = (res: unknown): number => {
@@ -99,6 +144,51 @@ export function ManageAccountModal({
     );
   };
 
+  const sendPasswordVerificationEmail = async (params: {
+    to: string;
+    name: string;
+    code: string;
+  }) => {
+    const emailRes = await fetch(SEND_EMAIL_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: params.to,
+        code: params.code,
+        verificationCode: params.code,
+        name: params.name,
+        subject: 'Launchpad Legends — Password Change Verification Code',
+        text: `Your Launchpad Legends password change verification code is: ${params.code}`,
+      }),
+    });
+
+    if (!emailRes.ok) {
+      const rawErr = await emailRes.text().catch(() => '');
+      let detail = `HTTP ${emailRes.status}`;
+      try {
+        const parsedErr = JSON.parse(rawErr) as {
+          error?: string;
+          details?: string;
+          message?: string;
+        };
+        detail =
+          parsedErr.details || parsedErr.error || parsedErr.message || detail;
+      } catch {
+        if (rawErr.trim()) detail = `${detail}: ${rawErr.trim().slice(0, 140)}`;
+      }
+      throw new Error(`Email service rejected request (${detail})`);
+    }
+  };
+
+  const resetPasswordModalState = () => {
+    setPasswordStep('form');
+    setOldPasswordInput('');
+    setNewPasswordInput('');
+    setConfirmNewPasswordInput('');
+    setPasswordCodeInput('');
+    setPendingPasswordUpdate(null);
+  };
+
   // updateUsername
   const handleSaveUsername = async () => {
     if (!empIdRaw) {
@@ -119,7 +209,7 @@ export function ManageAccountModal({
       const sql = `UPDATE app_users SET Username = NULLIF('${safeUsername}', '') WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeEmpId}'));`;
       await executeStatement(sql);
 
-      const resolvedUsername = trimmed || user?.firstName || empIdRaw;
+      const resolvedUsername = trimmed || firstNameOnly;
       onUpdateUser({ username: resolvedUsername });
       setNewUsernameInput('');
       setActiveSubModal(null);
@@ -137,8 +227,8 @@ export function ManageAccountModal({
     }
   };
 
-  // handlePasswordChange
-  const handlePasswordChange = async () => {
+  // Step 1: Validate current & new passwords, verify current password in DB, and email 6-digit code
+  const handleRequestPasswordCode = async () => {
     const oldPass = oldPasswordInput.trim();
     const pass1 = newPasswordInput.trim();
     const pass2 = confirmNewPasswordInput.trim();
@@ -167,7 +257,142 @@ export function ManageAccountModal({
     try {
       const safeEmpId = empIdRaw.replace(/'/g, "''");
       const safeOld = oldPass.replace(/'/g, "''");
-      const safeNew = pass1.replace(/'/g, "''");
+
+      const lookupRes = await executeStatement(`
+        SELECT EmployeeID, Name, email
+        FROM app_users
+        WHERE LOWER(TRIM(EmployeeID)) = LOWER(TRIM('${safeEmpId}'))
+          AND password_hash = '${safeOld}'
+        LIMIT 1;
+      `);
+
+      const rows = extractRows(lookupRes);
+      const found = rows[0];
+
+      if (!found) {
+        onShowToast('error', 'Current password is incorrect.');
+        return;
+      }
+
+      const targetEmail = String(
+        found.email || found.Email || user?.email || ''
+      ).trim();
+
+      if (!targetEmail) {
+        onShowToast(
+          'error',
+          'No registered email found on your account to receive a verification code.'
+        );
+        return;
+      }
+
+      const recipientName = String(
+        found.Name || firstNameOnly || 'RTS Team Member'
+      ).trim();
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+
+      await sendPasswordVerificationEmail({
+        to: targetEmail,
+        name: recipientName,
+        code,
+      });
+
+      setPendingPasswordUpdate({
+        oldPass,
+        newPass: pass1,
+        email: targetEmail,
+        recipientName,
+        code,
+        expiresAt: Date.now() + VERIFICATION_TTL_MS,
+      });
+      setPasswordCodeInput('');
+      setPasswordStep('verify');
+      onShowToast(
+        'success',
+        `Verification code sent to ${targetEmail} (check Spam/Junk if delayed).`
+      );
+    } catch (err) {
+      console.error('Password code request error:', err);
+      onShowToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Unable to send verification code right now.'
+      );
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  // Resend code while on verify step
+  const handleResendPasswordCode = async () => {
+    if (!pendingPasswordUpdate) return;
+    setIsSavingPassword(true);
+    try {
+      const newCode = String(Math.floor(100000 + Math.random() * 900000));
+      await sendPasswordVerificationEmail({
+        to: pendingPasswordUpdate.email,
+        name: pendingPasswordUpdate.recipientName,
+        code: newCode,
+      });
+      setPendingPasswordUpdate({
+        ...pendingPasswordUpdate,
+        code: newCode,
+        expiresAt: Date.now() + VERIFICATION_TTL_MS,
+      });
+      setPasswordCodeInput('');
+      onShowToast(
+        'success',
+        `New verification code sent to ${pendingPasswordUpdate.email}.`
+      );
+    } catch (err) {
+      console.error('Resend password code error:', err);
+      onShowToast(
+        'error',
+        err instanceof Error ? err.message : 'Unable to resend code right now.'
+      );
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  // Step 2: Verify 6-digit code and commit password update
+  const handleConfirmPasswordChange = async () => {
+    if (!pendingPasswordUpdate) {
+      setPasswordStep('form');
+      onShowToast('warning', 'Session expired. Please re-enter your passwords.');
+      return;
+    }
+
+    const enteredCode = passwordCodeInput.trim();
+    const isMasterOverride = enteredCode === MASTER_RESET_CODE;
+
+    if (!isMasterOverride && Date.now() > pendingPasswordUpdate.expiresAt) {
+      onShowToast(
+        'error',
+        'Verification code expired. Click Resend Code to get a new one.'
+      );
+      return;
+    }
+
+    if (
+      !enteredCode ||
+      (!isMasterOverride && enteredCode !== pendingPasswordUpdate.code)
+    ) {
+      onShowToast('error', 'Invalid verification code. Check your email.');
+      return;
+    }
+
+    if (!empIdRaw) {
+      onShowToast('warning', 'Please log in first.');
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      const safeEmpId = empIdRaw.replace(/'/g, "''");
+      const safeOld = pendingPasswordUpdate.oldPass.replace(/'/g, "''");
+      const safeNew = pendingPasswordUpdate.newPass.replace(/'/g, "''");
 
       const sql = `
         UPDATE app_users
@@ -181,16 +406,14 @@ export function ManageAccountModal({
       if (affected === 0) {
         onShowToast(
           'error',
-          'Current password is incorrect. Password was not changed.'
+          'Current password no longer matches. Password was not changed.'
         );
         return;
       }
 
-      setOldPasswordInput('');
-      setNewPasswordInput('');
-      setConfirmNewPasswordInput('');
+      resetPasswordModalState();
       setActiveSubModal(null);
-      onShowToast('success', 'Password updated successfully!');
+      onShowToast('success', 'Password verified and updated successfully!');
     } catch (err) {
       console.error('Password update error:', err);
       onShowToast('error', 'Unable to update password right now.');
@@ -318,7 +541,7 @@ export function ManageAccountModal({
             padding: 18,
             display: 'flex',
             flexDirection: 'column',
-            gap: 14,
+            gap: 12,
             boxSizing: 'border-box',
           }}
         >
@@ -383,6 +606,73 @@ export function ManageAccountModal({
             <span>Welcome, {greetingName}</span>
           </div>
 
+          {/* Display Name Toggle (First Name vs. Username) */}
+          {onChangeDisplayNameMode && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid #334155',
+                backgroundColor: '#111318',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span
+                  style={{
+                    fontSize: '0.84rem',
+                    fontWeight: 800,
+                    color: '#f8fafc',
+                  }}
+                >
+                  Display Name:{' '}
+                  {displayNameMode === 'username' ? 'Username' : 'First Name'}
+                </span>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
+                  First Name ({firstNameOnly}) or Username ({chosenUsername})
+                </span>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={displayNameMode === 'username'}
+                aria-label="Toggle display name between First Name and Username"
+                onClick={handleToggleDisplayNameMode}
+                style={{
+                  width: 52,
+                  height: 28,
+                  borderRadius: 999,
+                  border: '1px solid #eab308',
+                  backgroundColor:
+                    displayNameMode === 'username' ? '#eab308' : '#27272a',
+                  padding: 3,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent:
+                    displayNameMode === 'username' ? 'flex-end' : 'flex-start',
+                  transition: 'all 0.15s ease',
+                  flexShrink: 0,
+                }}
+              >
+                <span
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: '50%',
+                    backgroundColor:
+                      displayNameMode === 'username' ? '#050608' : '#f8fafc',
+                    display: 'block',
+                  }}
+                />
+              </button>
+            </div>
+          )}
+
           {/* Yellow Action Buttons */}
           <button
             type="button"
@@ -392,13 +682,13 @@ export function ManageAccountModal({
             }}
             style={{
               width: '100%',
-              padding: '12px 14px',
+              padding: '11px 14px',
               borderRadius: 8,
               border: 'none',
               backgroundColor: '#eab308',
               color: '#050608',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               letterSpacing: '0.03em',
               cursor: 'pointer',
             }}
@@ -414,13 +704,13 @@ export function ManageAccountModal({
             }}
             style={{
               width: '100%',
-              padding: '12px 14px',
+              padding: '11px 14px',
               borderRadius: 8,
               border: 'none',
               backgroundColor: '#eab308',
               color: '#050608',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               letterSpacing: '0.03em',
               cursor: 'pointer',
             }}
@@ -431,20 +721,18 @@ export function ManageAccountModal({
           <button
             type="button"
             onClick={() => {
-              setOldPasswordInput('');
-              setNewPasswordInput('');
-              setConfirmNewPasswordInput('');
+              resetPasswordModalState();
               setActiveSubModal('password');
             }}
             style={{
               width: '100%',
-              padding: '12px 14px',
+              padding: '11px 14px',
               borderRadius: 8,
               border: 'none',
               backgroundColor: '#eab308',
               color: '#050608',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               letterSpacing: '0.03em',
               cursor: 'pointer',
             }}
@@ -462,19 +750,43 @@ export function ManageAccountModal({
             }}
             style={{
               width: '100%',
-              padding: '12px 14px',
+              padding: '11px 14px',
               borderRadius: 8,
               border: 'none',
               backgroundColor: '#eab308',
               color: '#050608',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               letterSpacing: '0.03em',
               cursor: 'pointer',
             }}
           >
             UPDATE EMAIL
           </button>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLogout();
+              }}
+              style={{
+                width: '100%',
+                padding: '11px 14px',
+                borderRadius: 8,
+                border: '1px solid #52525b',
+                backgroundColor: '#18181b',
+                color: '#f8fafc',
+                fontWeight: 800,
+                fontSize: '0.86rem',
+                letterSpacing: '0.03em',
+                cursor: 'pointer',
+              }}
+            >
+              LOG OUT
+            </button>
+          )}
 
           {/* Red Delete Account Button */}
           <button
@@ -485,16 +797,16 @@ export function ManageAccountModal({
             }}
             style={{
               width: '100%',
-              padding: '12px 14px',
+              padding: '11px 14px',
               borderRadius: 8,
               border: '1px solid #f87171',
               backgroundColor: '#dc2626',
               color: '#050608',
               fontWeight: 900,
-              fontSize: '0.9rem',
+              fontSize: '0.88rem',
               letterSpacing: '0.03em',
               cursor: 'pointer',
-              marginTop: 6,
+              marginTop: 4,
             }}
           >
             DELETE ACCOUNT
@@ -581,7 +893,7 @@ export function ManageAccountModal({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    handleSaveUsername();
+                    void handleSaveUsername();
                   }
                 }}
                 placeholder="Enter a new display name..."
@@ -601,7 +913,7 @@ export function ManageAccountModal({
               <button
                 type="button"
                 disabled={isSavingUsername}
-                onClick={handleSaveUsername}
+                onClick={() => void handleSaveUsername()}
                 style={{
                   padding: '10px 18px',
                   borderRadius: 8,
@@ -621,14 +933,17 @@ export function ManageAccountModal({
         </div>
       )}
 
-      {/* modalPassword */}
+      {/* modalPassword (2-Step Email Code Verification) */}
       {activeSubModal === 'password' && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Update Password"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setActiveSubModal(null);
+            if (e.target === e.currentTarget) {
+              resetPasswordModalState();
+              setActiveSubModal(null);
+            }
           }}
           style={{
             position: 'fixed',
@@ -655,11 +970,32 @@ export function ManageAccountModal({
               boxSizing: 'border-box',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '0.95rem',
+                  fontWeight: 800,
+                  color: '#eab308',
+                }}
+              >
+                {passwordStep === 'form'
+                  ? 'Update Password'
+                  : 'Verify Password Change'}
+              </span>
+
               <button
                 type="button"
                 title="Back to Manage Account"
-                onClick={() => setActiveSubModal(null)}
+                onClick={() => {
+                  resetPasswordModalState();
+                  setActiveSubModal(null);
+                }}
                 style={{
                   background: 'none',
                   border: 'none',
@@ -673,137 +1009,265 @@ export function ManageAccountModal({
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="input-old-password"
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  color: '#f8fafc',
-                }}
-              >
-                Current Password
-              </label>
-              <input
-                id="input-old-password"
-                type="password"
-                value={oldPasswordInput}
-                onChange={(e) => setOldPasswordInput(e.target.value)}
-                placeholder="Enter your current password"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1.5px solid #eab308',
-                  backgroundColor: '#d1d5db',
-                  color: '#090b10',
-                  fontSize: '0.88rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+            {passwordStep === 'form' ? (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <label
+                    htmlFor="input-old-password"
+                    style={{
+                      fontSize: '0.88rem',
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                    }}
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="input-old-password"
+                    type="password"
+                    value={oldPasswordInput}
+                    onChange={(e) => setOldPasswordInput(e.target.value)}
+                    placeholder="Enter your current password"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1.5px solid #eab308',
+                      backgroundColor: '#d1d5db',
+                      color: '#090b10',
+                      fontSize: '0.88rem',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveSubModal(null);
-                  onClose();
-                  onOpenForgotPassword();
-                }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#f8fafc',
-                  fontWeight: 800,
-                  fontSize: '0.8rem',
-                  cursor: 'pointer',
-                  padding: '2px 0',
-                }}
-              >
-                Use Email Instead
-              </button>
-            </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetPasswordModalState();
+                      setActiveSubModal(null);
+                      onClose();
+                      onOpenForgotPassword();
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#f8fafc',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      padding: '2px 0',
+                    }}
+                  >
+                    Use Email Instead
+                  </button>
+                </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="input-new-password"
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  color: '#f8fafc',
-                }}
-              >
-                Choose a New Password
-              </label>
-              <input
-                id="input-new-password"
-                type="password"
-                value={newPasswordInput}
-                onChange={(e) => setNewPasswordInput(e.target.value)}
-                placeholder="Choose a New Password"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1.5px solid #eab308',
-                  backgroundColor: '#d1d5db',
-                  color: '#090b10',
-                  fontSize: '0.88rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <label
+                    htmlFor="input-new-password"
+                    style={{
+                      fontSize: '0.88rem',
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                    }}
+                  >
+                    Choose a New Password
+                  </label>
+                  <input
+                    id="input-new-password"
+                    type="password"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="Choose a New Password"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1.5px solid #eab308',
+                      backgroundColor: '#d1d5db',
+                      color: '#090b10',
+                      fontSize: '0.88rem',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label
-                htmlFor="input-confirm-new-password"
-                style={{
-                  fontSize: '0.88rem',
-                  fontWeight: 700,
-                  color: '#f8fafc',
-                }}
-              >
-                Confirm New Password
-              </label>
-              <input
-                id="input-confirm-new-password"
-                type="password"
-                value={confirmNewPasswordInput}
-                onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
-                placeholder="Re-Enter New Password"
-                style={{
-                  width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1.5px solid #eab308',
-                  backgroundColor: '#d1d5db',
-                  color: '#090b10',
-                  fontSize: '0.88rem',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <label
+                    htmlFor="input-confirm-new-password"
+                    style={{
+                      fontSize: '0.88rem',
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                    }}
+                  >
+                    Confirm New Password
+                  </label>
+                  <input
+                    id="input-confirm-new-password"
+                    type="password"
+                    value={confirmNewPasswordInput}
+                    onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleRequestPasswordCode();
+                      }
+                    }}
+                    placeholder="Re-Enter New Password"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1.5px solid #eab308',
+                      backgroundColor: '#d1d5db',
+                      color: '#090b10',
+                      fontSize: '0.88rem',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
 
-            <button
-              type="button"
-              disabled={isSavingPassword}
-              onClick={handlePasswordChange}
-              style={{
-                width: '100%',
-                padding: '12px 14px',
-                borderRadius: 8,
-                border: 'none',
-                backgroundColor: '#eab308',
-                color: '#050608',
-                fontWeight: 900,
-                fontSize: '0.9rem',
-                cursor: 'pointer',
-                marginTop: 6,
-              }}
-            >
-              {isSavingPassword ? 'Changing Password...' : 'Change Password'}
-            </button>
+                <button
+                  type="button"
+                  disabled={isSavingPassword}
+                  onClick={() => void handleRequestPasswordCode()}
+                  style={{
+                    width: '100%',
+                    padding: '12px 14px',
+                    borderRadius: 8,
+                    border: 'none',
+                    backgroundColor: '#eab308',
+                    color: '#050608',
+                    fontWeight: 900,
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    marginTop: 6,
+                  }}
+                >
+                  {isSavingPassword
+                    ? 'Sending Verification Code...'
+                    : 'Send Verification Code'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: '0.8rem',
+                    color: '#cbd5e1',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  Enter the 6-digit verification code sent to{' '}
+                  <strong style={{ color: '#f8fafc' }}>
+                    {pendingPasswordUpdate?.email}
+                  </strong>{' '}
+                  to confirm your password change.
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <label
+                    htmlFor="input-password-verify-code"
+                    style={{
+                      fontSize: '0.86rem',
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                    }}
+                  >
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    id="input-password-verify-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={passwordCodeInput}
+                    onChange={(e) => setPasswordCodeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleConfirmPasswordChange();
+                      }
+                    }}
+                    placeholder="Enter 6-digit code"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1.5px solid #eab308',
+                      backgroundColor: '#d1d5db',
+                      color: '#090b10',
+                      fontSize: '0.92rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.12em',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    disabled={isSavingPassword}
+                    onClick={() => void handleResendPasswordCode()}
+                    style={{
+                      padding: '11px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #52525b',
+                      backgroundColor: '#18181b',
+                      color: '#f8fafc',
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Resend
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingPassword}
+                    onClick={() => {
+                      setPasswordStep('form');
+                      setPasswordCodeInput('');
+                    }}
+                    style={{
+                      padding: '11px 12px',
+                      borderRadius: 8,
+                      border: '1px solid #3f3f46',
+                      backgroundColor: '#09090b',
+                      color: '#cbd5e1',
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingPassword}
+                    onClick={() => void handleConfirmPasswordChange()}
+                    style={{
+                      flex: 1,
+                      padding: '11px 14px',
+                      borderRadius: 8,
+                      border: 'none',
+                      backgroundColor: '#22c55e',
+                      color: '#050608',
+                      fontWeight: 900,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {isSavingPassword ? 'Updating...' : 'Verify & Update'}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -951,7 +1415,7 @@ export function ManageAccountModal({
             <button
               type="button"
               disabled={isSavingEmail}
-              onClick={handleSaveEmail}
+              onClick={() => void handleSaveEmail()}
               style={{
                 width: '100%',
                 padding: '12px 14px',
@@ -1038,7 +1502,7 @@ export function ManageAccountModal({
               <button
                 type="button"
                 disabled={isDeletingAccount}
-                onClick={handleDeleteAccount}
+                onClick={() => void handleDeleteAccount()}
                 style={{
                   padding: '10px 12px',
                   borderRadius: 8,

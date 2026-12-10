@@ -1,5 +1,10 @@
-import type { LangCode, QuickSearchCategoryId, SearchEntry } from '../types/app';
+import type {
+  LangCode,
+  QuickSearchCategoryId,
+  SearchEntry,
+} from '../types/app';
 import type { UiDictionary } from '../data/dictionary';
+import { DOUBLE_RAINBOW_URL } from '../data/tidbQueries';
 import { HtmlBlock } from './HtmlBlock';
 
 interface HomeSearchSectionProps {
@@ -29,14 +34,17 @@ export function HomeSearchSection({
 }: HomeSearchSectionProps) {
   const normalizedQuery = searchTerm.trim().toLowerCase();
 
-  const quickButtons: { id: QuickSearchCategoryId; label: string }[] = [
-    { id: 'long-island', label: t.btnLongIsland },
-    { id: 'acronyms', label: t.btnAcronyms },
-    { id: 'team', label: t.btnTeam },
-    { id: 'leaders', label: t.btnLeaders },
-    { id: 'grounded', label: t.btnGrounded },
-    { id: 'attributions', label: t.btnAttributions },
-  ];
+ const quickButtons: {
+  id: QuickSearchCategoryId;
+  icon: string;
+  label: string;
+}[] = [
+  { id: 'long-island', icon: '📍', label: t.btnLongIsland },
+  { id: 'acronyms', icon: '🔤', label: t.btnAcronyms },
+  { id: 'team', icon: '👥', label: t.btnTeam },
+  { id: 'leaders', icon: '⭐', label: t.btnLeaders },
+  { id: 'grounded', icon: '🚐', label: t.btnGrounded },
+];
 
   const categoryLabelMap: Record<SearchEntry['category'], string> = {
     vehicle: t.typeVehicle,
@@ -49,7 +57,9 @@ export function HomeSearchSection({
   };
 
   const filtered = entries.filter((item) => {
-    const matchesCategory = !activeQuickCategory || item.category === mapQuickToEntryCategory(activeQuickCategory);
+    const matchesCategory =
+      !activeQuickCategory ||
+      item.category === mapQuickToEntryCategory(activeQuickCategory);
     if (!matchesCategory) return false;
     if (!normalizedQuery) return Boolean(activeQuickCategory);
 
@@ -71,9 +81,16 @@ export function HomeSearchSection({
     <div className="ll-home-wrap" data-lang={lang}>
       {showEmptyState ? (
         <div className="ll-empty-card">
+          <div className="ll-empty-hero">
+            <img
+              src={DOUBLE_RAINBOW_URL}
+              alt="Double rainbow"
+              className="ll-empty-hero-img"
+            />
+          </div>
+
           <h2 className="ll-empty-title">{t.emptyTitle}</h2>
           <p className="ll-empty-body">{t.emptyBody}</p>
-          <p className="ll-empty-sub">{t.emptySub}</p>
 
           {emptyOverlayHtml ? <HtmlBlock html={emptyOverlayHtml} /> : null}
 
@@ -85,10 +102,13 @@ export function HomeSearchSection({
                 className="ll-quick-btn"
                 onClick={() => onSelectQuickCategory(btn.id)}
               >
-                {btn.label}
+                <span aria-hidden="true">{btn.icon}</span>
+                <span>{btn.label}</span>
               </button>
             ))}
           </div>
+
+          <p className="ll-empty-sub">{t.emptySub}</p>
         </div>
       ) : (
         <div>
@@ -105,7 +125,11 @@ export function HomeSearchSection({
             <span style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>
               {filtered.length} {filtered.length === 1 ? 'result' : 'results'}
             </span>
-            <button type="button" className="ll-action-btn" onClick={onClearSearch}>
+            <button
+              type="button"
+              className="ll-action-btn"
+              onClick={onClearSearch}
+            >
               {t.btnCancel}
             </button>
           </div>
@@ -121,26 +145,52 @@ export function HomeSearchSection({
               {filtered.map((item) => (
                 <div key={item.id} className="ll-result-card">
                   <div className="ll-result-header">
-                    <strong style={{ fontSize: '0.98rem', color: '#ffffff' }}>{item.title}</strong>
-                    <span className="ll-result-badge">{categoryLabelMap[item.category]}</span>
+                    <strong style={{ fontSize: '0.98rem', color: '#ffffff' }}>
+                      {item.title}
+                    </strong>
+                    <span className="ll-result-badge">
+                      {categoryLabelMap[item.category]}
+                    </span>
                   </div>
 
                   {item.subtitle ? (
-                    <div style={{ fontSize: '0.88rem', color: '#d4d4d8' }}>{item.subtitle}</div>
+                    <div style={{ fontSize: '0.88rem', color: '#d4d4d8' }}>
+                      {item.subtitle}
+                    </div>
                   ) : null}
 
                   {item.meta ? (
-                    <div style={{ fontSize: '0.8rem', color: '#a1a1aa', marginTop: 4 }}>{item.meta}</div>
+                    <div
+                      style={{
+                        fontSize: '0.8rem',
+                        color: '#a1a1aa',
+                        marginTop: 4,
+                      }}
+                    >
+                      {item.meta}
+                    </div>
                   ) : null}
 
                   {item.category === 'vehicle' ? (
-                    <p style={{ fontSize: '0.78rem', color: '#fbbf24', margin: '8px 0 0 0' }}>
+                    <p
+                      style={{
+                        fontSize: '0.78rem',
+                        color: '#fbbf24',
+                        margin: '8px 0 0 0',
+                      }}
+                    >
                       {t.vehicleDisclaimer}
                     </p>
                   ) : null}
 
                   {item.category === 'employee' && !item.profileId ? (
-                    <p style={{ fontSize: '0.82rem', color: '#f472b6', margin: '8px 0 0 0' }}>
+                    <p
+                      style={{
+                        fontSize: '0.82rem',
+                        color: '#f472b6',
+                        margin: '8px 0 0 0',
+                      }}
+                    >
                       {t.noProfileNotice}
                     </p>
                   ) : null}
@@ -156,7 +206,11 @@ export function HomeSearchSection({
                       </button>
                     ) : null}
                     {onOpenFeedback ? (
-                      <button type="button" className="ll-action-btn" onClick={onOpenFeedback}>
+                      <button
+                        type="button"
+                        className="ll-action-btn"
+                        onClick={onOpenFeedback}
+                      >
                         {t.btnFeedback}
                       </button>
                     ) : null}
@@ -185,8 +239,6 @@ function mapQuickToEntryCategory(
       return 'leadership';
     case 'grounded':
       return 'vehicle';
-    case 'attributions':
-      return 'general';
     default:
       return null;
   }

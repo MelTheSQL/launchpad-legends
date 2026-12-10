@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const scrub: Record<LangCode, string> = {
   en: `<style>
 .scr-wrap, .scr-wrap * {

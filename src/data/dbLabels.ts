@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const labels: Record<LangCode, string> = {
   en: `<style>
 .lbl-wrap, .lbl-wrap * {

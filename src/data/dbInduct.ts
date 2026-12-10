@@ -1,3 +1,5 @@
+import type { LangCode } from '../types/app';
+
 export const induct: Record<LangCode, string> = {
   en: `<style>
   .ind-wrap {

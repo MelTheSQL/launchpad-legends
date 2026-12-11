@@ -1,5 +1,6 @@
 // src/services/chatAndNotifApi.ts
-const TIDB_PROXY_URL = import.meta.env.VITE_TIDB_PROXY_URL || '/api/query';
+const PROXY_URL =
+  import.meta.env.VITE_TIDB_PROXY_URL || 'https://tidb-proxy.vercel.app/api/query';
 const CLOUDINARY_UPLOAD_URL = 'https://api.cloudinary.com/v1_1/MelTheSQL/image/upload';
 const CLOUDINARY_PRESET = 'lpl_images';
 
@@ -33,7 +34,7 @@ export interface AppNotification {
 }
 
 async function runSql<T = any>(statement: string): Promise<T[]> {
-  const res = await fetch(TIDB_PROXY_URL, {
+  const res = await fetch(PROXY_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ statement }),

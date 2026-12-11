@@ -54,9 +54,9 @@ import {
 } from './data/tidbQueries';
 
 const FEEDBACK_EMAIL = 'launchpadlegends.feedback@gmail.com';
-const PROXY_BASE = 'https://tidb-proxy.vercel.app';
 const PROXY_URL =
-  import.meta.env.VITE_TIDB_PROXY_URL || `${PROXY_BASE}/api/query`;
+  import.meta.env.VITE_TIDB_PROXY_URL ||
+  'https://tidb-proxy.vercel.app/api/query';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const ADMIN_EMPLOYEE_IDS = ['xmelinqu'];
 

@@ -43,8 +43,8 @@ const CLOUDINARY_UPLOAD_URL =
   'https://api.cloudinary.com/v1_1/MelTheSQL/image/upload';
 const CLOUDINARY_UPLOAD_PRESET = 'lpl_images';
 const UNSPLASH_ACCESS_KEY =
-  import.meta.env.VITE_UNSPLASH_ACCESS_KEY ||
-  'iKse-g6Djb3hGvE6QHEOz0NK4GvJkG0DHFurl6gCDzs';
+  import.meta.env.VITE_TIDB_PROXY_URL ||
+  'https://tidb-proxy.vercel.app/api/query';
 const PLACEHOLDER_EMP =
   'https://res.cloudinary.com/melthesql/image/upload/placeholder_employee.jpg';
 
@@ -336,6 +336,20 @@ export const AssociateProfileModal: React.FC<AssociateProfileModalProps> = ({
 
   if (!isOpen) return null;
 
+  const loggedInId = String(
+    currentUser?.employeeId || currentUser?.username || ''
+  )
+    .trim()
+    .toLowerCase();
+  const profileOwnerId = String(
+    associateProfile?.employee_id || selectedProfileId || ''
+  )
+    .trim()
+    .toLowerCase();
+  const canEditOwnProfile = Boolean(
+    loggedInId && profileOwnerId && loggedInId === profileOwnerId
+  );
+
   const activeTheme = PROFILE_THEMES[selectedThemeKey] || PROFILE_THEMES.amber;
   const effectiveBanner =
     selectedBannerUrl.trim() !== ''
@@ -417,11 +431,10 @@ export const AssociateProfileModal: React.FC<AssociateProfileModalProps> = ({
   };
 
   const handleUpdateStatusOnly = async () => {
+    if (!canEditOwnProfile) return;
+
     const empId = String(
-      currentUser?.employeeId ||
-        currentUser?.username ||
-        associateProfile?.employee_id ||
-        ''
+      currentUser?.employeeId || currentUser?.username || ''
     )
       .trim()
       .replace(/'/g, "''");
@@ -915,52 +928,54 @@ export const AssociateProfileModal: React.FC<AssociateProfileModalProps> = ({
                   </div>
                 )}
 
-                {/* Quick Status Updater */}
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    paddingTop: 8,
-                    borderTop: '1px solid #27272a',
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={statusInput}
-                    onChange={(e) => setStatusInput(e.target.value)}
-                    placeholder="Update your status message..."
+                {/* Quick Status Updater — only for signed-in owner of this profile */}
+                {canEditOwnProfile && (
+                  <div
                     style={{
-                      flex: 1,
-                      minWidth: 0,
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      border: '1px solid #3f3f46',
-                      backgroundColor: '#18181b',
-                      color: '#f8fafc',
-                      fontSize: '0.82rem',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={isUpdatingStatus}
-                    onClick={() => {
-                      void handleUpdateStatusOnly();
-                    }}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: 'none',
-                      backgroundColor: activeTheme.accent,
-                      color: activeTheme.text,
-                      fontWeight: 800,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer',
-                      flexShrink: 0,
+                      display: 'flex',
+                      gap: 8,
+                      paddingTop: 8,
+                      borderTop: '1px solid #27272a',
                     }}
                   >
-                    {isUpdatingStatus ? '...' : 'Set Status'}
-                  </button>
-                </div>
+                    <input
+                      type="text"
+                      value={statusInput}
+                      onChange={(e) => setStatusInput(e.target.value)}
+                      placeholder="Update your status message..."
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #3f3f46',
+                        backgroundColor: '#18181b',
+                        color: '#f8fafc',
+                        fontSize: '0.82rem',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={isUpdatingStatus}
+                      onClick={() => {
+                        void handleUpdateStatusOnly();
+                      }}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: 'none',
+                        backgroundColor: activeTheme.accent,
+                        color: activeTheme.text,
+                        fontWeight: 800,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {isUpdatingStatus ? '...' : 'Set Status'}
+                    </button>
+                  </div>
+                )}
 
                 {profileBannerMessage && (
                   <div

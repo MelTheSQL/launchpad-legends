@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveDisplayName, type DisplayNameMode } from './ChatModal';
 
 const PROXY_URL =
-  import.meta.env.VITE_TIDB_PROXY_URL || 'https://tidb-proxy.vercel.app/api/query';
+  import.meta.env.VITE_TIDB_PROXY_URL || 
+'https://tidb-proxy.vercel.app/api/query';
 const CLOUDINARY_UPLOAD_URL =
   'https://api.cloudinary.com/v1_1/MelTheSQL/image/upload';
 const CLOUDINARY_UPLOAD_PRESET = 'lpl_images';

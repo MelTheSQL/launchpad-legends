@@ -36,11 +36,19 @@ export function InfoTabsSection({ lang }: InfoTabsSectionProps) {
     <div>
       {/* Sub-tab bar for infoTabs */}
       <div
+        role="tablist"
+        aria-label="Operational Guides"
         style={{
           display: 'flex',
-          gap: 8,
-          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 6,
+          padding: 6,
           marginBottom: 14,
+          backgroundColor: '#111418',
+          border: '1px solid #2a2f37',
+          borderRadius: 10,
+          overflowX: 'auto',
+          WebkitOverflowScrolling: 'touch',
         }}
       >
         {INFO_TAB_ITEMS.map((item) => {
@@ -49,16 +57,24 @@ export function InfoTabsSection({ lang }: InfoTabsSectionProps) {
             <button
               key={item.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveInfoTab(item.id)}
               style={{
-                padding: '7px 11px',
-                borderRadius: 8,
-                border: '1px solid #363c45',
-                background: isActive ? '#facc15' : '#1b1f24',
-                color: isActive ? '#000000' : '#ffffff',
-                fontWeight: 700,
-                fontSize: '0.82rem',
+                flex: '1 0 auto',
+                padding: '8px 12px',
+                borderRadius: 7,
+                border: isActive
+                  ? '1px solid #facc15'
+                  : '1px solid transparent',
+                background: isActive ? '#facc15' : 'transparent',
+                color: isActive ? '#09090b' : '#d4d4d8',
+                fontWeight: isActive ? 800 : 600,
+                fontSize: '0.8rem',
+                letterSpacing: '0.01em',
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
+                transition: 'all 0.15s ease',
               }}
             >
               {item.label}
@@ -74,9 +90,15 @@ export function InfoTabsSection({ lang }: InfoTabsSectionProps) {
           <div
             style={{
               display: 'flex',
-              gap: 8,
-              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              padding: 5,
               marginBottom: 12,
+              backgroundColor: '#111418',
+              border: '1px solid #262b33',
+              borderRadius: 9,
+              overflowX: 'auto',
+              WebkitOverflowScrolling: 'touch',
             }}
           >
             {AUDIT_CATEGORY_OPTIONS.map((opt) => {
@@ -87,13 +109,17 @@ export function InfoTabsSection({ lang }: InfoTabsSectionProps) {
                   type="button"
                   onClick={() => setAuditCategory(opt.id)}
                   style={{
+                    flex: '1 0 auto',
                     padding: '6px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #363c45',
-                    background: selected ? '#38bdf8' : '#16191d',
-                    color: selected ? '#000000' : '#e4e4e7',
-                    fontWeight: 700,
-                    fontSize: '0.8rem',
+                    borderRadius: 6,
+                    border: selected
+                      ? '1px solid #38bdf8'
+                      : '1px solid transparent',
+                    background: selected ? '#38bdf8' : 'transparent',
+                    color: selected ? '#09090b' : '#cbd5e1',
+                    fontWeight: selected ? 800 : 600,
+                    fontSize: '0.78rem',
+                    whiteSpace: 'nowrap',
                     cursor: 'pointer',
                   }}
                 >

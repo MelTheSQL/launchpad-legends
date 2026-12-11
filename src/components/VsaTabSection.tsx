@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LangCode } from '../types/app';
 import { getDictionary } from '../data/dictionary';
 import { AddVehicleModal, type VehicleLookupRow } from './AddVehicleModal';
-import { DatabaseBridgePanel } from './DatabaseBridgePanel';
 
 interface VsaTabSectionProps {
   lang: LangCode;
@@ -12,6 +11,23 @@ interface VsaTabSectionProps {
     severity: 'info' | 'warning' | 'error' | 'success',
     message: string
   ) => void;
+}
+
+interface DetectedBarcode {
+  rawValue?: string;
+}
+
+interface BarcodeDetectorInstance {
+  detect: (source: ImageBitmapSource | HTMLVideoElement) => Promise<DetectedBarcode[]>;
+}
+
+interface BarcodeDetectorConstructor {
+  new (options?: { formats?: string[] }): BarcodeDetectorInstance;
+}
+
+function getBarcodeDetectorConstructor(): BarcodeDetectorConstructor | null {
+  const g = globalThis as unknown as { BarcodeDetector?: BarcodeDetectorConstructor };
+  return g.BarcodeDetector ?? null;
 }
 
 function sqlEscape(val: string): string {
@@ -54,7 +70,9 @@ export function buildInsertVsaAuditSql(params: {
 export function VsaTabSection({
   lang,
   defaultEmployeeId = '',
-  proxyUrl = import.meta.env.VITE_TIDB_PROXY_URL || '/api/query',
+  proxyUrl =
+    import.meta.env.VITE_TIDB_PROXY_URL ||
+    'https://tidb-proxy.vercel.app/api/query',
   onShowAlert,
 }: VsaTabSectionProps) {
   const t = getDictionary(lang) as unknown as Record<string, string>;
@@ -73,7 +91,12 @@ export function VsaTabSection({
   const [isAddVehicleOpen, setIsAddVehicleOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanInput, setScanInput] = useState('');
+  const [cameraStatus, setCameraStatus] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (defaultEmployeeId && !vsaID) {
@@ -130,6 +153,111 @@ export function VsaTabSection({
     },
     [proxyUrl]
   );
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!scannerOpen) {
+      stopCamera();
+      setCameraStatus(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraStatus(
+          'Camera API not available in this browser. Paste or enter VIN below.'
+        );
+        return;
+      }
+
+      setCameraStatus('Requesting camera access...');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          await videoEl.play();
+        }
+
+        const DetectorClass = getBarcodeDetectorConstructor();
+        if (!DetectorClass) {
+          setCameraStatus(
+            'Camera active — auto-decode unsupported on this browser, type/paste VIN or apply below.'
+          );
+          return;
+        }
+
+        const detector = new DetectorClass({
+          formats: ['qr_code', 'code_128', 'code_39', 'data_matrix', 'ean_13', 'ean_8', 'upc_a', 'upc_e'],
+        });
+
+        setCameraStatus('Point camera at QR code or VIN barcode...');
+
+        const scanFrame = async () => {
+          if (cancelled || !videoRef.current) return;
+          if (videoRef.current.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
+            try {
+              const codes = await detector.detect(videoRef.current);
+              const raw = codes.find((c) => c.rawValue && c.rawValue.trim())?.rawValue?.trim();
+              if (raw && !cancelled) {
+                const cleaned = raw.toUpperCase();
+                setVsaVIN(cleaned);
+                setScanInput(cleaned);
+                void lookUpVehicleByVIN(cleaned, 'vin');
+                setScannerOpen(false);
+                return;
+              }
+            } catch {
+              // Ignore transient frame read errors and keep scanning
+            }
+          }
+          rafRef.current = requestAnimationFrame(scanFrame);
+        };
+
+        rafRef.current = requestAnimationFrame(scanFrame);
+      } catch (err) {
+        if (!cancelled) {
+          setCameraStatus(
+            err instanceof Error && err.message
+              ? `Camera unavailable (${err.message}). Use manual VIN input below.`
+              : 'Camera permission denied or unavailable. Use manual VIN input below.'
+          );
+        }
+      }
+    };
+
+    void startCamera();
+
+    return () => {
+      cancelled = true;
+      stopCamera();
+    };
+  }, [scannerOpen, lookUpVehicleByVIN, stopCamera]);
 
   const handleSaveVsaAudit = async () => {
     const cleanVin = vsaVIN.trim().toUpperCase();
@@ -337,7 +465,6 @@ export function VsaTabSection({
               style={fieldStyle}
             />
 
-            {/* vsaVINFeedback: small & light directly under VIN with conditional visibility */}
             {showVinFeedback && (
               <div
                 style={{
@@ -368,19 +495,24 @@ export function VsaTabSection({
           {/* QR Scanner Trigger */}
           <button
             type="button"
-            aria-label="Scan VIN QR Code"
-            title="Scan VIN QR Code"
+            aria-label={scannerOpen ? 'Close VIN Camera Scanner' : 'Scan VIN QR Code'}
+            title={scannerOpen ? 'Close VIN Camera Scanner' : 'Scan VIN QR Code'}
             onClick={() => setScannerOpen((prev) => !prev)}
             style={{
               height: 112,
               borderRadius: 8,
-              border: '1px solid #262b34',
+              border: scannerOpen ? '1px solid #eab308' : '1px solid #262b34',
               backgroundColor: '#121316',
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 6,
               cursor: 'pointer',
               marginTop: 4,
+              color: '#f8fafc',
+              fontSize: '0.72rem',
+              fontWeight: 800,
             }}
           >
             <span
@@ -391,6 +523,7 @@ export function VsaTabSection({
                 display: 'inline-block',
               }}
             />
+            <span>{scannerOpen ? 'STOP CAM' : 'SCAN'}</span>
           </button>
         </div>
 
@@ -402,39 +535,58 @@ export function VsaTabSection({
               border: '1px solid #2b3544',
               backgroundColor: '#0b101b',
               display: 'flex',
+              flexDirection: 'column',
               gap: 8,
-              alignItems: 'center',
             }}
           >
-            <input
-              type="text"
-              value={scanInput}
-              onChange={(e) => setScanInput(e.target.value.toUpperCase())}
-              placeholder="Scan / paste VIN barcode..."
-              style={{ ...fieldStyle, flex: 1 }}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const code = scanInput.trim().toUpperCase();
-                if (code) {
-                  setVsaVIN(code);
-                  void lookUpVehicleByVIN(code, 'vin');
-                }
-                setScannerOpen(false);
-              }}
+            <video
+              ref={videoRef}
+              playsInline
+              muted
               style={{
-                padding: '9px 12px',
-                borderRadius: 8,
-                border: 'none',
-                backgroundColor: '#eab308',
-                color: '#050608',
-                fontWeight: 800,
-                cursor: 'pointer',
+                width: '100%',
+                maxHeight: 220,
+                borderRadius: 6,
+                backgroundColor: '#020409',
+                objectFit: 'cover',
               }}
-            >
-              Apply
-            </button>
+            />
+            {cameraStatus && (
+              <div style={{ fontSize: '0.78rem', color: '#93c5fd', fontWeight: 600 }}>
+                {cameraStatus}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="text"
+                value={scanInput}
+                onChange={(e) => setScanInput(e.target.value.toUpperCase())}
+                placeholder="Scan / paste VIN barcode..."
+                style={{ ...fieldStyle, flex: 1 }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const code = scanInput.trim().toUpperCase();
+                  if (code) {
+                    setVsaVIN(code);
+                    void lookUpVehicleByVIN(code, 'vin');
+                  }
+                  setScannerOpen(false);
+                }}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: '#eab308',
+                  color: '#050608',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Apply
+              </button>
+            </div>
           </div>
         )}
 
@@ -598,8 +750,6 @@ export function VsaTabSection({
           onShowAlert?.('success', 'Vehicle registered in Vehicles table.');
         }}
       />
-
-      <DatabaseBridgePanel />
     </div>
   );
 }

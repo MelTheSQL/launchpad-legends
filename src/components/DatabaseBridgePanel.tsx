@@ -3,7 +3,8 @@ import { rtsQueries, runTiDBProxy } from '../services/tidbProxyService';
 
 export const DatabaseBridgePanel: React.FC = () => {
   const [proxyUrl, setProxyUrl] = useState<string>(
-  import.meta.env.VITE_TIDB_PROXY_URL || 'https://tidb-proxy.vercel.app/api/query'
+  import.meta.env.VITE_TIDB_PROXY_URL || 
+'https://tidb-proxy.vercel.app/api/query'
   );
   const [tableName, setTableName] = useState<string>('VSA');
   const [customSql, setCustomSql] = useState<string>(

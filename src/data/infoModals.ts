@@ -470,7 +470,7 @@ export const ATTRIBUTIONS_HTML = `
   <hr style="border: 0; border-top: 1px solid #27272a; margin: 0 0 16px 0;" />
 
   <p style="margin: 0 0 16px 0; font-size: 13px; color: #a1a1aa;">
-    This application is powered by open-source technologies, microservice proxies, media delivery APIs, and database infrastructure.
+    This application is powered by open-source technologies, microservice proxies, media delivery APIs, and database infrastructure. Originally prototyped and built on ToolJet, it was rebuilt and deployed as a React + TypeScript web application on Vercel backed by TiDB Cloud / MySQL via the Vercel REST API proxy.
   </p>
 
   <!-- Technical Stack & Engineering Breakdown -->
@@ -482,10 +482,10 @@ export const ATTRIBUTIONS_HTML = `
       <strong style="color: #ffffff;">Data & Operational Curation:</strong> Baseline data, vehicle records, and site logic curated by the <strong>2026 RTS Team</strong>
     </div>
     <div>
-      <strong style="color: #ffffff;">Frontend Framework:</strong> ToolJet Engine
+      <strong style="color: #ffffff;">Frontend & Deployment:</strong> Originally prototyped/built on ToolJet Engine; rebuilt and deployed as a React + TypeScript web application on Vercel
     </div>
     <div>
-      <strong style="color: #ffffff;">Database & Proxy:</strong> TiDB Cloud / MySQL Server via Vercel REST Proxy
+      <strong style="color: #ffffff;">Database & Proxy:</strong> TiDB Cloud / MySQL Server via Vercel REST API Proxy
     </div>
     <div>
       <strong style="color: #ffffff;">Media & Asset Delivery:</strong> Cloudinary API & Unsplash REST Engine

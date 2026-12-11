@@ -1,7 +1,6 @@
 import type { LangCode } from '../types/app';
 
-export const psTop: Record<LangCode, string> = { 
-  en: `
+const PS_BASE_STYLE = `
   <style>
   .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
   .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
@@ -27,14 +26,18 @@ export const psTop: Record<LangCode, string> = {
   .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
   .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
 </style>
+`;
 
+export const psTop: Record<LangCode, string> = {
+  en: `
+${PS_BASE_STYLE}
 <div class="ps-wrap">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ PRINTER SETUP &amp; LOADING LABELS</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. Connecting a Printer</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">
@@ -168,39 +171,14 @@ export const psTop: Record<LangCode, string> = {
 </div>`,
 
   es: `
-  <style>
-  .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
-  .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
-  .ps-acc[open] { border-color: #444444; border-left-color: #ccff00; }
-  .ps-acc.orange { border-left-color: #ff6b00; }
-  .ps-sum { list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; color: #ccff00; display: flex; justify-content: space-between; align-items: center; user-select: none; background: #161616; }
-  .ps-sum::-webkit-details-marker { display: none; }
-  .ps-sum::after { content: "▼"; font-size: 0.8rem; color: #aaaaaa; transition: transform 0.2s ease; }
-  .ps-acc[open] > .ps-sum::after { transform: rotate(180deg); color: #ccff00; }
-  .ps-acc.orange > .ps-sum { color: #ff6b00; }
-  .ps-body { padding: 14px 16px; border-top: 1px solid #262626; }
-  .ps-sub { background: #181818; border: 1px solid #2e2e2e; border-left: 3px solid #ff6b00; border-radius: 6px; margin-bottom: 10px; }
-  .ps-sub > .ps-sum { font-size: 0.95rem; padding: 11px 14px; color: #ffffff; background: #1b1b1b; }
-  .ps-sub[open] > .ps-sum { color: #ccff00; }
-  .ps-img-box { background: #000000; border: 1px solid #333333; border-radius: 6px; padding: 6px; text-align: center; margin: 10px 0; }
-  .ps-img-box img { max-width: 100%; height: auto; border-radius: 4px; display: block; margin: 0 auto; }
-  .ps-qr-card { background: #1a1a1a; border: 2px solid #ccff00; border-radius: 8px; padding: 14px; text-align: center; margin: 12px 0; }
-  .ps-qr-card img { background: #ffffff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px auto; }
-  .ps-mini-tip { background: #121212; border: 1px solid #2a2a2a; border-radius: 6px; margin-top: 10px; }
-  .ps-mini-tip > summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 0.84rem; font-weight: 600; color: #aaaaaa; display: flex; justify-content: space-between; align-items: center; user-select: none; }
-  .ps-mini-tip > summary::-webkit-details-marker { display: none; }
-  .ps-mini-tip > summary::after { content: "▼"; font-size: 0.7rem; color: #777777; transition: transform 0.2s ease; }
-  .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
-  .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
-</style>
-
+${PS_BASE_STYLE}
 <div class="ps-wrap">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ CONFIGURACIÓN DE IMPRESORA Y CARGA DE ETIQUETAS</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. Conectar una impresora</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">
@@ -332,41 +310,16 @@ export const psTop: Record<LangCode, string> = {
     </div>
   </details>
 </div>`,
- 
-  fr: `
-  <style>
-  .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
-  .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
-  .ps-acc[open] { border-color: #444444; border-left-color: #ccff00; }
-  .ps-acc.orange { border-left-color: #ff6b00; }
-  .ps-sum { list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; color: #ccff00; display: flex; justify-content: space-between; align-items: center; user-select: none; background: #161616; }
-  .ps-sum::-webkit-details-marker { display: none; }
-  .ps-sum::after { content: "▼"; font-size: 0.8rem; color: #aaaaaa; transition: transform 0.2s ease; }
-  .ps-acc[open] > .ps-sum::after { transform: rotate(180deg); color: #ccff00; }
-  .ps-acc.orange > .ps-sum { color: #ff6b00; }
-  .ps-body { padding: 14px 16px; border-top: 1px solid #262626; }
-  .ps-sub { background: #181818; border: 1px solid #2e2e2e; border-left: 3px solid #ff6b00; border-radius: 6px; margin-bottom: 10px; }
-  .ps-sub > .ps-sum { font-size: 0.95rem; padding: 11px 14px; color: #ffffff; background: #1b1b1b; }
-  .ps-sub[open] > .ps-sum { color: #ccff00; }
-  .ps-img-box { background: #000000; border: 1px solid #333333; border-radius: 6px; padding: 6px; text-align: center; margin: 10px 0; }
-  .ps-img-box img { max-width: 100%; height: auto; border-radius: 4px; display: block; margin: 0 auto; }
-  .ps-qr-card { background: #1a1a1a; border: 2px solid #ccff00; border-radius: 8px; padding: 14px; text-align: center; margin: 12px 0; }
-  .ps-qr-card img { background: #ffffff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px auto; }
-  .ps-mini-tip { background: #121212; border: 1px solid #2a2a2a; border-radius: 6px; margin-top: 10px; }
-  .ps-mini-tip > summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 0.84rem; font-weight: 600; color: #aaaaaa; display: flex; justify-content: space-between; align-items: center; user-select: none; }
-  .ps-mini-tip > summary::-webkit-details-marker { display: none; }
-  .ps-mini-tip > summary::after { content: "▼"; font-size: 0.7rem; color: #777777; transition: transform 0.2s ease; }
-  .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
-  .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
-</style>
 
+  fr: `
+${PS_BASE_STYLE}
 <div class="ps-wrap">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ CONFIGURATION D&rsquo;IMPRIMANTE ET CHARGEMENT DES &Eacute;TIQUETTES</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. Connecter une imprimante</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">
@@ -500,39 +453,14 @@ export const psTop: Record<LangCode, string> = {
 </div>`,
 
   ht: `
-  <style>
-  .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
-  .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
-  .ps-acc[open] { border-color: #444444; border-left-color: #ccff00; }
-  .ps-acc.orange { border-left-color: #ff6b00; }
-  .ps-sum { list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; color: #ccff00; display: flex; justify-content: space-between; align-items: center; user-select: none; background: #161616; }
-  .ps-sum::-webkit-details-marker { display: none; }
-  .ps-sum::after { content: "▼"; font-size: 0.8rem; color: #aaaaaa; transition: transform 0.2s ease; }
-  .ps-acc[open] > .ps-sum::after { transform: rotate(180deg); color: #ccff00; }
-  .ps-acc.orange > .ps-sum { color: #ff6b00; }
-  .ps-body { padding: 14px 16px; border-top: 1px solid #262626; }
-  .ps-sub { background: #181818; border: 1px solid #2e2e2e; border-left: 3px solid #ff6b00; border-radius: 6px; margin-bottom: 10px; }
-  .ps-sub > .ps-sum { font-size: 0.95rem; padding: 11px 14px; color: #ffffff; background: #1b1b1b; }
-  .ps-sub[open] > .ps-sum { color: #ccff00; }
-  .ps-img-box { background: #000000; border: 1px solid #333333; border-radius: 6px; padding: 6px; text-align: center; margin: 10px 0; }
-  .ps-img-box img { max-width: 100%; height: auto; border-radius: 4px; display: block; margin: 0 auto; }
-  .ps-qr-card { background: #1a1a1a; border: 2px solid #ccff00; border-radius: 8px; padding: 14px; text-align: center; margin: 12px 0; }
-  .ps-qr-card img { background: #ffffff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px auto; }
-  .ps-mini-tip { background: #121212; border: 1px solid #2a2a2a; border-radius: 6px; margin-top: 10px; }
-  .ps-mini-tip > summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 0.84rem; font-weight: 600; color: #aaaaaa; display: flex; justify-content: space-between; align-items: center; user-select: none; }
-  .ps-mini-tip > summary::-webkit-details-marker { display: none; }
-  .ps-mini-tip > summary::after { content: "▼"; font-size: 0.7rem; color: #777777; transition: transform 0.2s ease; }
-  .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
-  .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
-</style>
-
+${PS_BASE_STYLE}
 <div class="ps-wrap">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ KONFIGIRASYON ENPRIMANT AK CHAJMAN ETIK&Egrave;T</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. Konekte yon enprimant</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">
@@ -665,40 +593,15 @@ export const psTop: Record<LangCode, string> = {
   </details>
 </div>`,
 
-hi: `
-  <style>
-  .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
-  .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
-  .ps-acc[open] { border-color: #444444; border-left-color: #ccff00; }
-  .ps-acc.orange { border-left-color: #ff6b00; }
-  .ps-sum { list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; color: #ccff00; display: flex; justify-content: space-between; align-items: center; user-select: none; background: #161616; }
-  .ps-sum::-webkit-details-marker { display: none; }
-  .ps-sum::after { content: "▼"; font-size: 0.8rem; color: #aaaaaa; transition: transform 0.2s ease; }
-  .ps-acc[open] > .ps-sum::after { transform: rotate(180deg); color: #ccff00; }
-  .ps-acc.orange > .ps-sum { color: #ff6b00; }
-  .ps-body { padding: 14px 16px; border-top: 1px solid #262626; }
-  .ps-sub { background: #181818; border: 1px solid #2e2e2e; border-left: 3px solid #ff6b00; border-radius: 6px; margin-bottom: 10px; }
-  .ps-sub > .ps-sum { font-size: 0.95rem; padding: 11px 14px; color: #ffffff; background: #1b1b1b; }
-  .ps-sub[open] > .ps-sum { color: #ccff00; }
-  .ps-img-box { background: #000000; border: 1px solid #333333; border-radius: 6px; padding: 6px; text-align: center; margin: 10px 0; }
-  .ps-img-box img { max-width: 100%; height: auto; border-radius: 4px; display: block; margin: 0 auto; }
-  .ps-qr-card { background: #1a1a1a; border: 2px solid #ccff00; border-radius: 8px; padding: 14px; text-align: center; margin: 12px 0; }
-  .ps-qr-card img { background: #ffffff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px auto; }
-  .ps-mini-tip { background: #121212; border: 1px solid #2a2a2a; border-radius: 6px; margin-top: 10px; }
-  .ps-mini-tip > summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 0.84rem; font-weight: 600; color: #aaaaaa; display: flex; justify-content: space-between; align-items: center; user-select: none; }
-  .ps-mini-tip > summary::-webkit-details-marker { display: none; }
-  .ps-mini-tip > summary::after { content: "▼"; font-size: 0.7rem; color: #777777; transition: transform 0.2s ease; }
-  .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
-  .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
-</style>
-
+  hi: `
+${PS_BASE_STYLE}
 <div class="ps-wrap">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ प्रिंटर सेटअप और लेबल लोड करना</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. प्रिंटर कनेक्ट करना</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">
@@ -831,40 +734,15 @@ hi: `
   </details>
 </div>`,
 
-ur: `
-  <style>
-  .ps-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #ffffff; width: 100%; box-sizing: border-box; }
-  .ps-acc { background: #121212; border: 1px solid #2c2c2c; border-left: 5px solid #ccff00; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
-  .ps-acc[open] { border-color: #444444; border-left-color: #ccff00; }
-  .ps-acc.orange { border-left-color: #ff6b00; }
-  .ps-sum { list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 1.05rem; color: #ccff00; display: flex; justify-content: space-between; align-items: center; user-select: none; background: #161616; }
-  .ps-sum::-webkit-details-marker { display: none; }
-  .ps-sum::after { content: "▼"; font-size: 0.8rem; color: #aaaaaa; transition: transform 0.2s ease; }
-  .ps-acc[open] > .ps-sum::after { transform: rotate(180deg); color: #ccff00; }
-  .ps-acc.orange > .ps-sum { color: #ff6b00; }
-  .ps-body { padding: 14px 16px; border-top: 1px solid #262626; }
-  .ps-sub { background: #181818; border: 1px solid #2e2e2e; border-left: 3px solid #ff6b00; border-radius: 6px; margin-bottom: 10px; }
-  .ps-sub > .ps-sum { font-size: 0.95rem; padding: 11px 14px; color: #ffffff; background: #1b1b1b; }
-  .ps-sub[open] > .ps-sum { color: #ccff00; }
-  .ps-img-box { background: #000000; border: 1px solid #333333; border-radius: 6px; padding: 6px; text-align: center; margin: 10px 0; }
-  .ps-img-box img { max-width: 100%; height: auto; border-radius: 4px; display: block; margin: 0 auto; }
-  .ps-qr-card { background: #1a1a1a; border: 2px solid #ccff00; border-radius: 8px; padding: 14px; text-align: center; margin: 12px 0; }
-  .ps-qr-card img { background: #ffffff; padding: 8px; border-radius: 6px; width: 140px; height: 140px; image-rendering: pixelated; display: block; margin: 0 auto 8px auto; }
-  .ps-mini-tip { background: #121212; border: 1px solid #2a2a2a; border-radius: 6px; margin-top: 10px; }
-  .ps-mini-tip > summary { list-style: none; cursor: pointer; padding: 8px 12px; font-size: 0.84rem; font-weight: 600; color: #aaaaaa; display: flex; justify-content: space-between; align-items: center; user-select: none; }
-  .ps-mini-tip > summary::-webkit-details-marker { display: none; }
-  .ps-mini-tip > summary::after { content: "▼"; font-size: 0.7rem; color: #777777; transition: transform 0.2s ease; }
-  .ps-mini-tip[open] > summary { color: #ff6b00; border-bottom: 1px solid #242424; }
-  .ps-mini-tip[open] > summary::after { transform: rotate(180deg); color: #ff6b00; }
-</style>
-
+  ur: `
+${PS_BASE_STYLE}
 <div class="ps-wrap" dir="rtl">
-  <details class="ps-acc" open>
+  <details class="ps-acc">
     <summary class="ps-sum">🖨️ پرنٹر سیٹ اپ اور لیبلز لوڈ کرنا</summary>
     <div class="ps-body">
 
       <!-- 1. Connecting a Printer -->
-      <details class="ps-sub" open>
+      <details class="ps-sub">
         <summary class="ps-sum">1. پرنٹر کنیکٹ کرنا</summary>
         <div class="ps-body">
           <div style="background: rgba(255, 107, 0, 0.12); border: 1px solid #ff6b00; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 0.9rem; line-height: 1.4;">

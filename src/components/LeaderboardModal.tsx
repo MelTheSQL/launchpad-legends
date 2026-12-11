@@ -57,7 +57,8 @@ export function LeaderboardModal({
   isOpen,
   onClose,
   lang,
-  proxyUrl = import.meta.env.VITE_TIDB_PROXY_URL || '/api/query',
+  proxyUrl = import.meta.env.VITE_TIDB_PROXY_URL || 
+'https://tidb-proxy.vercel.app/api/query',
 }: LeaderboardModalProps) {
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [loading, setLoading] = useState<boolean>(false);

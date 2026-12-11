@@ -29,6 +29,53 @@ interface InfoModalsProps {
   showTriggerButtons?: boolean;
 }
 
+const ROW_COUNT_TARGETS: Array<{
+  statKey: keyof DbPreviewStats;
+  tableName: string;
+}> = [
+  { statKey: 'vehicles_count', tableName: 'vehicles' },
+  { statKey: 'vsa_count', tableName: 'VSA' },
+  { statKey: 'dsp_count', tableName: 'dsp' },
+  { statKey: 'employees_count', tableName: 'employees' },
+  { statKey: 'leadership_count', tableName: 'leadership' },
+  { statKey: 'profiles_count', tableName: 'user_profiles' },
+  { statKey: 'acronyms_count', tableName: 'Acronyms' },
+  { statKey: 'nodes_count', tableName: 'Nodes' },
+  { statKey: 'posts_count', tableName: 'gallery_posts' },
+  { statKey: 'messages_count', tableName: 'group_messages' },
+  { statKey: 'scores_count', tableName: 'GameLeaderboard' },
+];
+
+function extractCount(payload: unknown): number | null {
+  if (payload == null) return null;
+  if (typeof payload === 'number' && Number.isFinite(payload)) return payload;
+  if (typeof payload === 'string' && payload.trim() !== '' && !Number.isNaN(Number(payload))) {
+    return Number(payload);
+  }
+  if (Array.isArray(payload)) {
+    for (const item of payload) {
+      const found = extractCount(item);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    const preferredKeys = ['cnt', 'CNT', 'count', 'COUNT', 'row_count', 'total', 'COUNT(*)'];
+    for (const key of preferredKeys) {
+      if (key in obj) {
+        const found = extractCount(obj[key]);
+        if (found !== null) return found;
+      }
+    }
+    for (const val of Object.values(obj)) {
+      const found = extractCount(val);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
 export function InfoModals({
   lang,
   activeModal,
@@ -40,6 +87,7 @@ export function InfoModals({
   showTriggerButtons = true,
 }: InfoModalsProps) {
   const [zoomedUrl, setZoomedUrl] = useState<string | null>(null);
+  const [liveStats, setLiveStats] = useState<DbPreviewStats>({});
 
   // Self-contained state for the LiveSampleQueryDrawer inside the DB Preview modal
   const [selectedTableKey, setSelectedTableKey] = useState<string>(
@@ -54,6 +102,42 @@ export function InfoModals({
   const [queryRows, setQueryRows] = useState<Record<string, unknown>[]>([]);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [isRunningQuery, setIsRunningQuery] = useState<boolean>(false);
+
+  const fetchLiveRowCounts = useCallback(async () => {
+    const pending: DbPreviewStats = {};
+    for (const item of ROW_COUNT_TARGETS) {
+      pending[item.statKey] = 'loading';
+    }
+    setLiveStats(pending);
+
+    const results = await Promise.all(
+      ROW_COUNT_TARGETS.map(async (item) => {
+        try {
+          const rows = await runTidbQuery<Record<string, unknown>>(
+            `SELECT COUNT(*) AS cnt FROM \`${item.tableName}\``
+          );
+          const count = extractCount(rows);
+          return [item.statKey, count !== null ? count : 'n/a'] as const;
+        } catch {
+          return [item.statKey, 'n/a'] as const;
+        }
+      })
+    );
+
+    setLiveStats((prev) => {
+      const next: DbPreviewStats = { ...prev };
+      for (const [key, val] of results) {
+        next[key] = val;
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (activeModal === 'db') {
+      void fetchLiveRowCounts();
+    }
+  }, [activeModal, fetchLiveRowCounts]);
 
   const handleRunSampleQuery = useCallback(
     async (tableKey?: string, randomPick = false) => {
@@ -125,6 +209,11 @@ export function InfoModals({
         : activeModal === 'attributions'
           ? ATTRIBUTIONS_BTN_LABELS[lang] || ATTRIBUTIONS_BTN_LABELS.en
           : '';
+
+  const mergedStats: DbPreviewStats = {
+    ...dbStats,
+    ...liveStats,
+  };
 
   return (
     <>
@@ -281,7 +370,7 @@ export function InfoModals({
                 <div onClick={handleDbBodyClick}>
                   <HtmlBlock
                     html={getDbPreviewHtml({
-                      stats: dbStats,
+                      stats: mergedStats,
                       translations: dbTranslations,
                       theme,
                     })}

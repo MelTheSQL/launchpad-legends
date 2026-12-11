@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { LangCode } from '../types/app';
 
 export interface TetrisGameProps {
@@ -23,6 +23,8 @@ interface TetrisLocale {
   resume: string;
   shiftEnded: string;
   takeVto: string;
+  fullScreen: string;
+  exitFullScreen: string;
   readyClockIn: string;
   paused: string;
   score: string;
@@ -62,6 +64,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'Resume',
     shiftEnded: 'Shift Ended',
     takeVto: 'TAKE VTO',
+    fullScreen: 'Full Screen',
+    exitFullScreen: 'Exit Full',
     readyClockIn: 'READY TO CLOCK IN',
     paused: 'PAUSED',
     score: 'Score',
@@ -100,6 +104,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'Reanudar',
     shiftEnded: 'Turno terminado',
     takeVto: 'TOMAR VTO',
+    fullScreen: 'Pantalla completa',
+    exitFullScreen: 'Salir',
     readyClockIn: 'LISTO PARA FICHAR',
     paused: 'EN PAUSA',
     score: 'Puntos',
@@ -138,6 +144,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'Reprendre',
     shiftEnded: 'Quart terminé',
     takeVto: 'PRENDRE VTO',
+    fullScreen: 'Plein écran',
+    exitFullScreen: 'Quitter',
     readyClockIn: 'PRÊT À POINTER',
     paused: 'EN PAUSE',
     score: 'Score',
@@ -176,6 +184,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'Kontinye',
     shiftEnded: 'Shift Fini',
     takeVto: 'PRAN VTO',
+    fullScreen: 'Plen Ekran',
+    exitFullScreen: 'Kite',
     readyClockIn: 'PRE POU KLOKE ANTRE',
     paused: 'NAN POZ',
     score: 'Nòt',
@@ -214,6 +224,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'फिर शुरू करें',
     shiftEnded: 'शिफ्ट समाप्त',
     takeVto: 'VTO लें',
+    fullScreen: 'फुल स्क्रीन',
+    exitFullScreen: 'बाहर निकलें',
     readyClockIn: 'क्लॉक इन के लिए तैयार',
     paused: 'रुका हुआ',
     score: 'स्कोर',
@@ -252,6 +264,8 @@ const TETRIS_I18N: Record<string, TetrisLocale> = {
     resume: 'جاری رکھیں',
     shiftEnded: 'شفٹ ختم',
     takeVto: 'VTO لیں',
+    fullScreen: 'فل اسکرین',
+    exitFullScreen: 'باہر نکلیں',
     readyClockIn: 'کلاک ان کے لیے تیار',
     paused: 'رکا ہوا',
     score: 'اسکور',
@@ -293,6 +307,8 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
   onSaveGameScore,
 }) => {
   const rootRef = useRef<RootWithHooks | null>(null);
+  const [isFullScreen, setIsFullScreen] = useState(false);
+
   const tr = TETRIS_I18N[lang] || TETRIS_I18N.en;
   const trRef = useRef<TetrisLocale>(tr);
   trRef.current = tr;
@@ -306,6 +322,38 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
     enableSound,
     enableHaptics,
     onSaveGameScore,
+  };
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement;
+      setIsFullScreen(fsEl === rootRef.current);
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullScreen = async () => {
+    const el = rootRef.current;
+    if (!el) return;
+
+    try {
+      if (!document.fullscreenElement && !isFullScreen) {
+        if (typeof el.requestFullscreen === 'function') {
+          await el.requestFullscreen();
+          setIsFullScreen(true);
+          return;
+        }
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullScreen(false);
+        return;
+      }
+    } catch {
+      // Fallback to viewport-expanded mode if Fullscreen API is restricted
+    }
+
+    setIsFullScreen((prev) => !prev);
   };
 
   useEffect(() => {
@@ -977,25 +1025,50 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
     rootRef.current?._syncAudio?.();
   }, [enableSound, enableHaptics]);
 
+  const boardMaxWidth = isFullScreen ? '440px' : '310px';
+  const canvasWidth = isFullScreen ? 210 : 150;
+  const canvasHeight = isFullScreen ? 420 : 300;
+
   return (
     <div
       ref={rootRef}
       dir={lang === 'ur' ? 'rtl' : 'ltr'}
-      style={{
-        background: '#18181b',
-        color: '#ecf0f1',
-        fontFamily: 'system-ui, sans-serif',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: '8px 6px 12px',
-        borderRadius: '12px',
-        border: '1.5px solid #3f3f46',
-        userSelect: 'none',
-        WebkitUserSelect: 'none',
-        WebkitTouchCallout: 'none',
-        touchAction: 'manipulation',
-      }}
+      style={
+        isFullScreen
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              background: '#18181b',
+              color: '#ecf0f1',
+              fontFamily: 'system-ui, sans-serif',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '12px 10px',
+              overflowY: 'auto',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
+              touchAction: 'manipulation',
+            }
+          : {
+              background: '#18181b',
+              color: '#ecf0f1',
+              fontFamily: 'system-ui, sans-serif',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              padding: '8px 6px 12px',
+              borderRadius: '12px',
+              border: '1.5px solid #3f3f46',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              WebkitTouchCallout: 'none',
+              touchAction: 'manipulation',
+            }
+      }
     >
       <style>{`
         .pss-btn { background:#f39c12; color:#18181b; border:none; padding:11px 0; font-size:1.15em; font-weight:bold; border-radius:8px; text-align:center; box-shadow:0 3px #d35400; cursor:pointer; }
@@ -1009,7 +1082,7 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
       <h2
         style={{
           margin: '2px 0',
-          fontSize: '1.15em',
+          fontSize: isFullScreen ? '1.35em' : '1.15em',
           color: '#f39c12',
           textTransform: 'uppercase',
         }}
@@ -1026,7 +1099,8 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
           gap: '5px',
           marginBottom: '5px',
           width: '100%',
-          maxWidth: '310px',
+          maxWidth: boardMaxWidth,
+          flexWrap: 'wrap',
         }}
       >
         <button
@@ -1082,6 +1156,23 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
         >
           {tr.takeVto}
         </button>
+        <button
+          type="button"
+          onClick={() => void toggleFullScreen()}
+          style={{
+            background: '#334155',
+            color: '#f8fafc',
+            border: '1px solid #475569',
+            padding: '5px 6px',
+            borderRadius: '4px',
+            fontWeight: 'bold',
+            fontSize: '0.72em',
+            cursor: 'pointer',
+            flex: 1.1,
+          }}
+        >
+          {isFullScreen ? `⛶ ${tr.exitFullScreen}` : `⛶ ${tr.fullScreen}`}
+        </button>
         <div
           id="timer-box"
           style={{
@@ -1114,7 +1205,7 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
           textTransform: 'uppercase',
           textAlign: 'center',
           width: '100%',
-          maxWidth: '310px',
+          maxWidth: boardMaxWidth,
         }}
       >
         {tr.fragileWarn}
@@ -1129,7 +1220,7 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
           padding: '8px',
           borderRadius: '10px',
           width: '100%',
-          maxWidth: '310px',
+          maxWidth: boardMaxWidth,
           justifyContent: 'center',
         }}
       >
@@ -1140,8 +1231,8 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
           style={{
             border: '2px solid #f39c12',
             backgroundColor: '#09090b',
-            width: '150px',
-            height: '300px',
+            width: `${canvasWidth}px`,
+            height: `${canvasHeight}px`,
             flexShrink: 0,
           }}
         />
@@ -1284,7 +1375,7 @@ export const TetrisNotAVerbGame: React.FC<TetrisGameProps> = ({
           gridTemplateColumns: 'repeat(3, 1fr)',
           gap: '8px',
           width: '100%',
-          maxWidth: '310px',
+          maxWidth: boardMaxWidth,
           marginTop: '10px',
         }}
       >

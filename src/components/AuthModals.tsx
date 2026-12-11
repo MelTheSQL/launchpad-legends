@@ -38,7 +38,8 @@ interface PendingRegistration {
 
 const PROXY_BASE = 'https://tidb-proxy.vercel.app';
 const PROXY_URL =
-  import.meta.env.VITE_TIDB_PROXY_URL || `${PROXY_BASE}/api/query`;
+  import.meta.env.VITE_TIDB_PROXY_URL || 
+'https://tidb-proxy.vercel.app/api/query';
 const SEND_EMAIL_URL = `${PROXY_BASE}/api/send-email`;
 const MASTER_RESET_CODE = '999999';
 const VERIFICATION_TTL_MS = 1000 * 60 * 10;

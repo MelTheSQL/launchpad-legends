@@ -10,6 +10,7 @@ import { AppFooter, type FooterNavTab } from './components/AppFooter';
 import { VanVinQuickModal } from './components/VanVinQuickModal';
 import { InfoModals, type ActiveInfoModal } from './components/InfoModals';
 import type { DbPreviewStats } from './data/infoModals';
+import { ProfileAccessGateModal } from './components/ProfileAccessGateModal';
 import {
   NavigationMenuModal,
   type NavMenuModalTarget,
@@ -230,6 +231,8 @@ export function App() {
         : null;
     return saved === 'username' ? 'username' : 'firstName';
   });
+
+  const [isProfileGateOpen, setIsProfileGateOpen] = useState<boolean>(false);
 
   const [settings, setSettings] = useState<AppSettingsState>(getInitialSettings);
 
@@ -1442,11 +1445,7 @@ export function App() {
         }}
         onGoHome={handleGoHome}
         onOpenAddVehicleModal={() => setActiveTab('vsa_entry')}
-        onOpenViewProfileModal={() =>
-          handleGetProfile(
-            currentUser?.employeeId || currentUser?.username || 'xmelinqu'
-          )
-        }
+        onOpenViewProfileModal={() => setIsProfileGateOpen(true)}
         onOpenLeaderboardModal={() => setIsLeaderboardOpen(true)}
         onOpenDownloadModal={() => setActiveInfoModal('download')}
         onOpenDbModal={() => setActiveInfoModal('db')}
@@ -1604,6 +1603,19 @@ export function App() {
           setIsAssociateProfileOpen(false);
           setInitialOpenProfileEditor(false);
         }}
+        onProfileSaved={() => {
+          void fetchNotifications();
+        }}
+      />
+
+      <ProfileAccessGateModal
+        isOpen={isProfileGateOpen}
+        currentUser={currentUser}
+        onClose={() => setIsProfileGateOpen(false)}
+        onOpenLoginModal={() => {
+          setAuthModalMode('login');
+          setIsAuthModalOpen(true);
+       }}
         onProfileSaved={() => {
           void fetchNotifications();
         }}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import type { UiDictionary } from '../data/dictionary';
 import {
   htmlQrInduct,
@@ -18,6 +18,12 @@ const QR_TABS = [
   { id: 'staging', label: 'STAGING', html: htmlQrStaging },
 ] as const;
 
+interface ZoomedQrState {
+  src?: string;
+  svgHtml?: string;
+  label: string;
+}
+
 interface QrCodesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -28,12 +34,54 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
   const [selectedTabId, setSelectedTabId] =
     useState<(typeof QR_TABS)[number]['id']>('induct');
   const [isPalletModeOpen, setIsPalletModeOpen] = useState<boolean>(false);
+  const [zoomedQr, setZoomedQr] = useState<ZoomedQrState | null>(null);
 
   if (!isOpen) return null;
 
   const currentTab =
     QR_TABS.find((tab) => tab.id === selectedTabId) ?? QR_TABS[0];
   const cancelLabel = t?.btnCancel || 'Close';
+
+  const handleQrContainerClick = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    const cardEl = target.closest(
+      '[data-qr-card], .qr-card, .qr-item, figure, div'
+    ) as HTMLElement | null;
+    const labelText =
+      cardEl?.querySelector('h3, h4, .qr-label, strong, span')?.textContent?.trim() ||
+      `${currentTab.label} QR Code`;
+
+    const imgEl = target.closest('img') as HTMLImageElement | null;
+    if (imgEl?.src) {
+      e.preventDefault();
+      e.stopPropagation();
+      setZoomedQr({
+        src: imgEl.src,
+        label: imgEl.alt || labelText,
+      });
+      return;
+    }
+
+    const svgEl = target.closest('svg') as SVGSVGElement | null;
+    if (svgEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      const clone = svgEl.cloneNode(true) as SVGSVGElement;
+      clone.removeAttribute('width');
+      clone.removeAttribute('height');
+      clone.style.width = '100%';
+      clone.style.height = '100%';
+      clone.style.maxWidth = '340px';
+      clone.style.maxHeight = '340px';
+      clone.style.display = 'block';
+      setZoomedQr({
+        svgHtml: clone.outerHTML,
+        label: labelText,
+      });
+    }
+  };
 
   return (
     <div
@@ -157,7 +205,9 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
         </button>
 
         {/* Active QR Tab HTML */}
-        <HtmlBlock html={currentTab.html} />
+        <div onClickCapture={handleQrContainerClick}>
+          <HtmlBlock html={currentTab.html} />
+        </div>
 
         <PalletModeModal
           isOpen={isPalletModeOpen}
@@ -165,6 +215,108 @@ export function QrCodesModal({ isOpen, onClose, t }: QrCodesModalProps) {
           t={t as UiDictionary}
         />
       </div>
+
+      {/* Zoomed QR Lightbox */}
+      {zoomedQr && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zoomed QR Code"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoomedQr(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.88)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 10010,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'relative',
+              background: '#ffffff',
+              color: '#111115',
+              padding: '38px 20px 20px',
+              borderRadius: 12,
+              width: 'min(84vw, 380px)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.75)',
+              boxSizing: 'border-box',
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Close zoomed QR code"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoomedQr(null);
+              }}
+              style={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                background: '#18181b',
+                color: '#ffffff',
+                border: '1px solid #3f3f46',
+                borderRadius: 6,
+                padding: '3px 7px',
+                fontWeight: 700,
+                fontSize: '0.72rem',
+                lineHeight: 1.2,
+                cursor: 'pointer',
+              }}
+            >
+              ✕
+            </button>
+
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 800,
+                textAlign: 'center',
+              }}
+            >
+              {zoomedQr.label}
+            </div>
+
+            {zoomedQr.src ? (
+              <img
+                src={zoomedQr.src}
+                alt={zoomedQr.label}
+                style={{
+                  width: '100%',
+                  maxWidth: 320,
+                  aspectRatio: '1 / 1',
+                  objectFit: 'contain',
+                  display: 'block',
+                }}
+              />
+            ) : zoomedQr.svgHtml ? (
+              <div
+                style={{
+                  width: '100%',
+                  maxWidth: 320,
+                  aspectRatio: '1 / 1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                dangerouslySetInnerHTML={{ __html: zoomedQr.svgHtml }}
+              />
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,7 +9,6 @@ import {
   type DbPreviewStats,
   type DbPreviewTranslations,
 } from '../data/infoModals';
-import { runTidbQuery } from '../lib/tidbProxy';
 import { HtmlBlock } from './HtmlBlock';
 import {
   LiveSampleQueryDrawer,
@@ -17,6 +16,28 @@ import {
 } from './LiveSampleQueryDrawer';
 
 export type ActiveInfoModal = 'download' | 'db' | 'attributions' | null;
+
+const PROXY_BASE = 'https://tidb-proxy.vercel.app';
+const PROXY_URL =
+  import.meta.env.VITE_TIDB_PROXY_URL || `${PROXY_BASE}/api/query`;
+
+async function executeTidbStatement<T = Record<string, unknown>>(
+  statement: string
+): Promise<T[]> {
+  const res = await fetch(PROXY_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ statement }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.details || data?.error || `HTTP ${res.status}`);
+  }
+  if (Array.isArray(data)) return data as T[];
+  if (Array.isArray(data?.rows)) return data.rows as T[];
+  if (Array.isArray(data?.data)) return data.data as T[];
+  return [];
+}
 
 interface InfoModalsProps {
   lang: LangCode;
@@ -49,7 +70,11 @@ const ROW_COUNT_TARGETS: Array<{
 function extractCount(payload: unknown): number | null {
   if (payload == null) return null;
   if (typeof payload === 'number' && Number.isFinite(payload)) return payload;
-  if (typeof payload === 'string' && payload.trim() !== '' && !Number.isNaN(Number(payload))) {
+  if (
+    typeof payload === 'string' &&
+    payload.trim() !== '' &&
+    !Number.isNaN(Number(payload))
+  ) {
     return Number(payload);
   }
   if (Array.isArray(payload)) {
@@ -61,7 +86,15 @@ function extractCount(payload: unknown): number | null {
   }
   if (typeof payload === 'object') {
     const obj = payload as Record<string, unknown>;
-    const preferredKeys = ['cnt', 'CNT', 'count', 'COUNT', 'row_count', 'total', 'COUNT(*)'];
+    const preferredKeys = [
+      'cnt',
+      'CNT',
+      'count',
+      'COUNT',
+      'row_count',
+      'total',
+      'COUNT(*)',
+    ];
     for (const key of preferredKeys) {
       if (key in obj) {
         const found = extractCount(obj[key]);
@@ -113,7 +146,7 @@ export function InfoModals({
     const results = await Promise.all(
       ROW_COUNT_TARGETS.map(async (item) => {
         try {
-          const rows = await runTidbQuery<Record<string, unknown>>(
+          const rows = await executeTidbStatement<Record<string, unknown>>(
             `SELECT COUNT(*) AS cnt FROM \`${item.tableName}\``
           );
           const count = extractCount(rows);
@@ -142,11 +175,14 @@ export function InfoModals({
   const handleRunSampleQuery = useCallback(
     async (tableKey?: string, randomPick = false) => {
       let chosen =
-        RANDOM_DB_QUERIES.find((q) => q.key === (tableKey || selectedTableKey)) ||
-        RANDOM_DB_QUERIES[0];
+        RANDOM_DB_QUERIES.find(
+          (q) => q.key === (tableKey || selectedTableKey)
+        ) || RANDOM_DB_QUERIES[0];
 
       if (randomPick && RANDOM_DB_QUERIES.length > 1) {
-        const pool = RANDOM_DB_QUERIES.filter((q) => q.key !== selectedTableKey);
+        const pool = RANDOM_DB_QUERIES.filter(
+          (q) => q.key !== selectedTableKey
+        );
         chosen = pool[Math.floor(Math.random() * pool.length)] || chosen;
       }
 
@@ -159,7 +195,9 @@ export function InfoModals({
       setIsRunningQuery(true);
 
       try {
-        const rows = await runTidbQuery<Record<string, unknown>>(chosen.sql);
+        const rows = await executeTidbStatement<Record<string, unknown>>(
+          chosen.sql
+        );
         setQueryRows(Array.isArray(rows) ? rows : []);
       } catch (err) {
         setQueryRows([]);
@@ -341,7 +379,9 @@ export function InfoModals({
                 borderBottom: '1px solid #1f2937',
               }}
             >
-              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}>
+              <div
+                style={{ fontSize: '0.95rem', fontWeight: 800, color: '#f8fafc' }}
+              >
                 {modalTitle}
               </div>
               <button
@@ -363,7 +403,9 @@ export function InfoModals({
               </button>
             </div>
 
-            {activeModal === 'download' && <HtmlBlock html={getDownloadAppHtml(lang)} />}
+            {activeModal === 'download' && (
+              <HtmlBlock html={getDownloadAppHtml(lang)} />
+            )}
 
             {activeModal === 'db' && (
               <div>
@@ -391,7 +433,9 @@ export function InfoModals({
               </div>
             )}
 
-            {activeModal === 'attributions' && <HtmlBlock html={ATTRIBUTIONS_HTML} />}
+            {activeModal === 'attributions' && (
+              <HtmlBlock html={ATTRIBUTIONS_HTML} />
+            )}
           </div>
         </div>
       )}
@@ -473,7 +517,12 @@ export function InfoModals({
             <img
               src={zoomedUrl}
               alt="Zoomed SQL View"
-              style={{ width: '140%', maxWidth: 'none', height: 'auto', display: 'block' }}
+              style={{
+                width: '140%',
+                maxWidth: 'none',
+                height: 'auto',
+                display: 'block',
+              }}
             />
           </div>
         </div>

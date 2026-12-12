@@ -239,6 +239,8 @@ export function App() {
   useSkitteringRoach(true);
 
   const [activeTab, setActiveTab] = useState<MainTabId>('directory');
+  const [isVsaDisclaimerOpen, setIsVsaDisclaimerOpen] =
+    useState<boolean>(false);
   const [footerTab, setFooterTab] = useState<FooterNavTab>('home');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [quoteIndex, setQuoteIndex] = useState<number>(() => {
@@ -297,6 +299,16 @@ export function App() {
 
   const [dbStats] = useState<DbPreviewStats>({});
   const [proxyOperational, setProxyOperational] = useState<boolean>(true);
+
+  const selectMainTab = useCallback((nextTab: MainTabId) => {
+    setActiveTab(nextTab);
+    if (nextTab === 'directory') setFooterTab('home');
+    if (nextTab === 'vsa_entry') {
+      setIsVsaDisclaimerOpen(true);
+    } else {
+      setIsVsaDisclaimerOpen(false);
+    }
+  }, []);
 
   const palette = useMemo(
     () => getThemePalette(Boolean(settings.lightMode)),
@@ -793,8 +805,7 @@ export function App() {
   ];
 
   const handleGoHome = () => {
-    setActiveTab('directory');
-    setFooterTab('home');
+    selectMainTab('directory');
   };
 
   const handleQuickAction = (action: HeaderQuickAction) => {
@@ -903,8 +914,7 @@ export function App() {
           .filter((tab) => tab.visible)
           .map((tab) => ({ id: tab.id, label: tab.title }))}
         onSelectNav={(id) => {
-          setActiveTab(id as MainTabId);
-          if (id === 'directory') setFooterTab('home');
+          selectMainTab(id as MainTabId);
         }}
         onToggleMenu={() => setIsNavMenuOpen(true)}
         onQuickAction={handleQuickAction}
@@ -1324,7 +1334,7 @@ export function App() {
 
                                 <button
                                   type="button"
-                                  onClick={() => setActiveTab('vsa_entry')}
+                                  onClick={() => selectMainTab('vsa_entry')}
                                   style={{
                                     width: '100%',
                                     padding: '10px 14px',
@@ -1433,6 +1443,136 @@ export function App() {
         )}
       </main>
 
+      {activeTab === 'vsa_entry' && isVsaDisclaimerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="VSA Tab Disclaimer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsVsaDisclaimerOpen(false);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10020,
+            backgroundColor: 'rgba(0, 0, 0, 0.88)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              borderRadius: 14,
+              border: '2px solid #facc15',
+              boxShadow:
+                '0 0 0 2px rgba(239, 68, 68, 0.55), 0 24px 60px rgba(0, 0, 0, 0.9)',
+              backgroundColor: palette.surfaceBg,
+              color: palette.textPrimary,
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                background:
+                  'linear-gradient(90deg, #7f1d1d 0%, #991b1b 55%, #713f12 100%)',
+                borderBottom: '2px solid #facc15',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.92rem',
+                  fontWeight: 900,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  color: '#fef08a',
+                }}
+              >
+                {dictExtra.vsaDisclaimerHeader || '⚠️ IMPORTANT VSA LOG NOTICE'}
+              </div>
+              <button
+                type="button"
+                aria-label="Close VSA Disclaimer"
+                onClick={() => setIsVsaDisclaimerOpen(false)}
+                style={{
+                  border: '1px solid #fef08a',
+                  backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                  color: '#fef08a',
+                  borderRadius: 6,
+                  padding: '3px 8px',
+                  fontSize: '0.78rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: '18px 16px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
+              <div
+                style={{
+                  borderInlineStart: '4px solid #ef4444',
+                  backgroundColor: palette.elevatedBg,
+                  borderRadius: 8,
+                  padding: '12px 14px',
+                  fontSize: '0.96rem',
+                  fontWeight: 700,
+                  lineHeight: 1.55,
+                  color: palette.textPrimary,
+                }}
+              >
+                <span style={{ color: '#facc15', fontWeight: 900 }}>
+                  {dictExtra.vsaDisclaimerPart1 ||
+                    'This page is for saving VSA results to our database for more accurate search results and future app features. It is optional, but helpful to log as many as you can remember.'}
+                </span>{' '}
+                <span style={{ color: '#fca5a5', fontWeight: 800 }}>
+                  {dictExtra.vsaDisclaimerPart2 ||
+                    'This app is not connected to Amazon’s network or software, and you cannot do a VSA from here - you need your actual device for that!'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsVsaDisclaimerOpen(false)}
+                style={{
+                  width: '100%',
+                  padding: '12px 16px',
+                  borderRadius: 10,
+                  border: `2px solid ${palette.borderStark}`,
+                  backgroundColor: '#facc15',
+                  color: '#050608',
+                  fontSize: '0.92rem',
+                  fontWeight: 900,
+                  letterSpacing: '0.03em',
+                  cursor: 'pointer',
+                }}
+              >
+                {dictExtra.vsaDisclaimerConfirmBtn ||
+                  'I Understand — Continue to VSA Log'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <AppFooter
         lang={lang}
         activeTab={footerTab}
@@ -1444,7 +1584,7 @@ export function App() {
           if (tab === 'settings') setIsSettingsOpen(true);
         }}
         onGoHome={handleGoHome}
-        onOpenAddVehicleModal={() => setActiveTab('vsa_entry')}
+        onOpenAddVehicleModal={() => selectMainTab('vsa_entry')}
         onOpenViewProfileModal={() => setIsProfileGateOpen(true)}
         onOpenLeaderboardModal={() => setIsLeaderboardOpen(true)}
         onOpenDownloadModal={() => setActiveInfoModal('download')}
@@ -1474,8 +1614,18 @@ export function App() {
         notifications={notifications}
         onRefreshNotifications={fetchNotifications}
         selectedLang={lang}
+        currentEmpId={activeActorId || 'xmelinqu'}
+        isAdminUser={isAdminUser}
+        broadcastTitle={broadcastTitle}
+        broadcastBody={broadcastBody}
+        isSendingBroadcast={isSendingBroadcast}
+        onChangeBroadcastTitle={setBroadcastTitle}
+        onChangeBroadcastBody={setBroadcastBody}
+        onSendBroadcast={async () => {
+          await handleSendAdminBroadcast();
+        }}
         onOpenPostComments={() => {
-          setActiveTab('info');
+          selectMainTab('info');
           showToast('success', 'Opening Info Tabs');
         }}
         onOpenChatFromNotification={({ tab, senderEmpId }) => {
@@ -1488,111 +1638,6 @@ export function App() {
           setIsChatOpen(true);
         }}
       />
-
-      {isNotificationsOpen && isAdminUser && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 16,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 10002,
-            width: 'min(440px, calc(100vw - 24px))',
-            backgroundColor: '#121316',
-            border: '1px solid #eab308',
-            borderRadius: 12,
-            padding: 12,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            boxShadow: '0 12px 32px rgba(0,0,0,0.75)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '0.78rem',
-                fontWeight: 800,
-                color: '#facc15',
-              }}
-            >
-              Admin Broadcast (All Users)
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsNotificationsOpen(false)}
-              aria-label="Close Admin Broadcast"
-              style={{
-                background: 'none',
-                border: '1px solid #3f3f46',
-                borderRadius: 6,
-                color: '#cbd5e1',
-                fontSize: '0.7rem',
-                padding: '2px 7px',
-                cursor: 'pointer',
-              }}
-            >
-              ✕
-            </button>
-          </div>
-          <input
-            type="text"
-            value={broadcastTitle}
-            onChange={(e) => setBroadcastTitle(e.target.value)}
-            placeholder="Announcement title..."
-            style={{
-              padding: '7px 10px',
-              borderRadius: 8,
-              border: '1px solid #3f3f46',
-              backgroundColor: '#090a0d',
-              color: '#f8fafc',
-              fontSize: '0.8rem',
-            }}
-          />
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              value={broadcastBody}
-              onChange={(e) => setBroadcastBody(e.target.value)}
-              placeholder="Message body..."
-              style={{
-                flex: 1,
-                padding: '7px 10px',
-                borderRadius: 8,
-                border: '1px solid #3f3f46',
-                backgroundColor: '#090a0d',
-                color: '#f8fafc',
-                fontSize: '0.8rem',
-              }}
-            />
-            <button
-              type="button"
-              disabled={isSendingBroadcast}
-              onClick={() => {
-                void handleSendAdminBroadcast();
-              }}
-              style={{
-                padding: '7px 12px',
-                borderRadius: 8,
-                border: 'none',
-                backgroundColor: '#eab308',
-                color: '#050608',
-                fontWeight: 800,
-                fontSize: '0.78rem',
-                cursor: 'pointer',
-              }}
-            >
-              {isSendingBroadcast ? '...' : 'Post'}
-            </button>
-          </div>
-        </div>
-      )}
 
       <AssociateProfileModal
         isOpen={isAssociateProfileOpen}
@@ -1615,7 +1660,7 @@ export function App() {
         onOpenLoginModal={() => {
           setAuthModalMode('login');
           setIsAuthModalOpen(true);
-       }}
+        }}
         onProfileSaved={() => {
           void fetchNotifications();
         }}
@@ -1644,16 +1689,16 @@ export function App() {
       />
 
       <GalleryModal
-      isOpen={isGalleryOpen}
-      onClose={() => setIsGalleryOpen(false)}
-      currentUser={currentUser}
-      displayNameMode={displayNameMode}
-      onOpenAuthModal={() => {
-       setAuthModalMode('login');
-       setIsAuthModalOpen(true);
-    }}
-     onShowToast={showToast}
-    />
+        isOpen={isGalleryOpen}
+        onClose={() => setIsGalleryOpen(false)}
+        currentUser={currentUser}
+        displayNameMode={displayNameMode}
+        onOpenAuthModal={() => {
+          setAuthModalMode('login');
+          setIsAuthModalOpen(true);
+        }}
+        onShowToast={showToast}
+      />
 
       <SettingsModal
         isOpen={isSettingsOpen}
@@ -1693,21 +1738,20 @@ export function App() {
         lang={lang}
         isLoggedIn={Boolean(currentUser)}
         onNavigateTab={(tab) => {
-          setActiveTab(tab);
-          if (tab === 'directory') setFooterTab('home');
+          selectMainTab(tab);
         }}
         onOpenModal={handleNavMenuModal}
         onLogout={handleLogout}
       />
 
       <VanVinQuickModal
-  isOpen={isVanVinModalOpen}
-  onClose={() => setIsVanVinModalOpen(false)}
-  lang={lang}
-  proxyUrl={PROXY_URL}
-  submittedBy={currentUser?.employeeId || currentUser?.username || 'GUEST'}
-  onShowToast={showToast}
-/>
+        isOpen={isVanVinModalOpen}
+        onClose={() => setIsVanVinModalOpen(false)}
+        lang={lang}
+        proxyUrl={PROXY_URL}
+        submittedBy={currentUser?.employeeId || currentUser?.username || 'GUEST'}
+        onShowToast={showToast}
+      />
 
       <ManageAccountModal
         isOpen={isManageAccountOpen}
@@ -1737,7 +1781,7 @@ export function App() {
         isOpen={isRtsGamesOpen}
         onClose={() => setIsRtsGamesOpen(false)}
         onSelectGame={(gameId) => {
-          setActiveTab(gameId);
+          selectMainTab(gameId);
           setIsRtsGamesOpen(false);
         }}
       />

@@ -289,6 +289,10 @@ export interface UiDictionary {
   btnDebriefNotToday: string;
   btnDebriefOverflow: string;
   btnDebriefNext: string;
+  vsaDisclaimerHeader: string;
+  vsaDisclaimerPart1: string;
+  vsaDisclaimerPart2: string;
+  vsaDisclaimerConfirmBtn: string;
 }
 
 export const downloadAppBtn: Record<LangCode, string> = {
@@ -590,7 +594,12 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 NOT TODAY 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "NEXT -->",
+    vsaDisclaimerHeader: "⚠️ IMPORTANT VSA LOG NOTICE",
+    vsaDisclaimerPart1: "This page is for saving VSA results to our database for more accurate search results and future app features. It is optional, but helpful to log as many as you can remember.",
+    vsaDisclaimerPart2: "This app is not connected to Amazon’s network or software, and you cannot do a VSA from here - you need your actual device for that!",
+    vsaDisclaimerConfirmBtn: "I Understand — Continue to VSA Log",
   },
+
   es: {
     notLoggedIn: "No has iniciado sesión",
     invalidAuth: "ID de empleado o contraseña no válidos.",
@@ -880,6 +889,10 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 HOY NO 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "SIGUIENTE -->",
+    vsaDisclaimerHeader: "⚠️ AVISO IMPORTANTE SOBRE EL REGISTRO VSA",
+    vsaDisclaimerPart1: "Esta página sirve para guardar los resultados de VSA en nuestra base de datos para obtener resultados de búsqueda más precisos y futuras funciones de la aplicación. Es opcional, pero ayuda mucho registrar todos los que puedas recordar.",
+    vsaDisclaimerPart2: "Esta aplicación no está conectada a la red ni al software de Amazon, y no puedes realizar una VSA desde aquí: ¡necesitas tu dispositivo oficial para eso!",
+    vsaDisclaimerConfirmBtn: "Entendido — Continuar al registro VSA",
   },
   fr: {
     notLoggedIn: "Non connecté",
@@ -1170,6 +1183,10 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 PAS AUJOURD’HUI 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "SUIVANT -->",
+    vsaDisclaimerHeader: "⚠️ AVIS IMPORTANT SUR LE JOURNAL VSA",
+    vsaDisclaimerPart1: "Cette page sert à enregistrer les résultats VSA dans notre base de données pour des résultats de recherche plus précis et de futures fonctionnalités de l’application. C’est facultatif, mais utile d’en enregistrer autant que vous vous en souvenez.",
+    vsaDisclaimerPart2: "Cette application n’est pas connectée au réseau ni aux logiciels d’Amazon, et vous ne pouvez pas effectuer une VSA ici — vous avez besoin de votre appareil professionnel pour cela !",
+    vsaDisclaimerConfirmBtn: "J’ai compris — Continuer vers le journal VSA",
   },
   ht: {
     notLoggedIn: "Pa konekte",
@@ -1460,6 +1477,10 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 PA JODI A 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "PWOCHEN -->",
+    vsaDisclaimerHeader: "⚠️ AVI ENPÒTAN SOU REJIS VSA A",
+    vsaDisclaimerPart1: "Paj sa a fèt pou sove rezilta VSA yo nan baz done nou an pou rezilta rechèch ki pi egzak ak fonksyon aplikasyon k ap vini yo. Li opsyonèl, men li itil pou anrejistre otan ou ka sonje.",
+    vsaDisclaimerPart2: "Aplikasyon sa a pa konekte ak rezo oswa lojisyèl Amazon, epi ou pa ka fè yon VSA isit la — ou bezwen aparèy travay ou a pou sa!",
+    vsaDisclaimerConfirmBtn: "Mwen konprann — Kontinye nan rejis VSA a",
   },
   hi: {
     notLoggedIn: "लॉग इन नहीं है",
@@ -1750,6 +1771,10 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 आज नहीं 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "अगला -->",
+    vsaDisclaimerHeader: "⚠️ महत्वपूर्ण VSA लॉग सूचना",
+    vsaDisclaimerPart1: "यह पेज अधिक सटीक खोज परिणामों और भविष्य की ऐप सुविधाओं के लिए हमारे डेटाबेस में VSA परिणाम सहेजने के लिए है। यह वैकल्पिक है, लेकिन जितने याद हों उतने लॉग करना मददगार है।",
+    vsaDisclaimerPart2: "यह ऐप Amazon के नेटवर्क या सॉफ़्टवेयर से जुड़ा नहीं है, और आप यहाँ से VSA नहीं कर सकते — इसके लिए आपको अपने आधिकारिक डिवाइस की आवश्यकता होगी!",
+    vsaDisclaimerConfirmBtn: "मैं समझ गया — VSA लॉग पर आगे बढ़ें",
   },
   ur: {
     notLoggedIn: "لاگ ان نہیں ہے",
@@ -2040,6 +2065,10 @@ export const dictionary: Record<LangCode, UiDictionary> = {
     btnDebriefNotToday: "🟦 آج نہیں 🟦",
     btnDebriefOverflow: "📦 OV / OVERFLOW",
     btnDebriefNext: "اگلا -->",
+    vsaDisclaimerHeader: "⚠️ اہم VSA لاگ اطلاع",
+    vsaDisclaimerPart1: "یہ صفحہ زیادہ درست تلاش کے نتائج اور ایپ کی مستقبل کی خصوصیات کے لیے ہمارے ڈیٹا بیس میں VSA نتائج محفوظ کرنے کے لیے ہے۔ یہ اختیاری ہے، لیکن جتنے یاد ہوں اتنے درج کرنا مددگار ہے۔",
+    vsaDisclaimerPart2: "یہ ایپ Amazon کے نیٹ ورک یا سافٹ ویئر سے منسلک نہیں ہے، اور آپ یہاں سے VSA نہیں کر سکتے — اس کے لیے آپ کو اپنے اصل ڈیوائس کی ضرورت ہوگی!",
+    vsaDisclaimerConfirmBtn: "میں سمجھ گیا — VSA لاگ پر جاری رکھیں",
   },
 };
 

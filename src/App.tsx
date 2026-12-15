@@ -133,6 +133,7 @@ function buildQuotes(displayName: string): string[] {
     `"Are you ok? ${displayName}... You ok?"`,
     '"Go to G. ...Which cluster - A?? Go to G, please. ...Which cluster - H?? I said G, as in George. ...Copy, heading to Charlie."',
     '"Team, good afternoon..."',
+    '"I don\'t speak Chinese..."',
     '"Whole Foods is here!"',
     '"I\'m not even sure if birds are real. No, I\'m serious..."',
     '"RTS stands for Ready to Sit, right?"',
@@ -141,7 +142,7 @@ function buildQuotes(displayName: string): string[] {
     '"We\'re being radio butt-dialed..."',
     '"Sweedom!"',
     '"Cluster E is virtualized! (Mel screams in the distance)"',
-    '"I don\'t have an ego -Charlene"',
+    '"I don\'t have an ego. (Charlene)"',
     '"I don\'t do cats!"',
     '"How\'s bags on C? .....You mean the cluster you\'re in with me?"',
   ];

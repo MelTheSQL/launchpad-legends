@@ -360,16 +360,16 @@ export function AppHeader({
               title="Notifications"
               onClick={() => onQuickAction?.('notifications')}
               style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#f87171',
-                cursor: 'pointer',
-                padding: '4px 2px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
+               background: 'transparent',
+               border: 'none',
+               color: unreadNotifications > 0 ? '#f87171' : '#facc15',
+               cursor: 'pointer',
+               padding: '4px 2px',
+               display: 'inline-flex',
+               alignItems: 'center',
+               gap: 6,
+        }}
+   >
               <svg
                 width="24"
                 height="24"

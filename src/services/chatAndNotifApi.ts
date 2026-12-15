@@ -156,6 +156,11 @@ export async function fetchTeammates(): Promise<TeammateOption[]> {
     SELECT EmployeeID, Name, Role
     FROM Employees
     WHERE TRIM(COALESCE(EmployeeID, '')) != ''
+      AND (
+        UPPER(TRIM(COALESCE(Role, ''))) = 'T1'
+        OR LOWER(TRIM(EmployeeID)) IN ('afarabbi', 'talhmasr', 'morrjric')
+      )
+      AND LOWER(TRIM(EmployeeID)) != 'ahmedyal'
     ORDER BY Name ASC;
   `);
 }

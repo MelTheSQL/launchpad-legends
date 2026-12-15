@@ -199,16 +199,22 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   };
 
   const handleRowClick = async (row: AppNotification) => {
-    if (Number(row.is_unread) === 1 && row.reference_type !== 'system') {
-      await markNotificationRead(Number(row.notification_id));
-      await onRefreshNotifications();
+    const id = Number(row.notification_id);
+    if (Number(row.is_unread) === 1 && id) {
+      setBusyId(id);
+      try {
+        await markNotificationRead(id);
+        await onRefreshNotifications();
+      } finally {
+        setBusyId(null);
+      }
     }
 
-    onClose();
-
     if (row.reference_type === 'post') {
+      onClose();
       onOpenPostComments(Number(row.reference_id));
     } else if (row.reference_type === 'dm') {
+      onClose();
       onOpenChatFromNotification({
         tab: 'DM',
         senderEmpId: String(row.actor_employee_id || '')
@@ -216,6 +222,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           .toLowerCase(),
       });
     } else if (row.reference_type === 'group_chat') {
+      onClose();
       onOpenChatFromNotification({ tab: 'GROUP' });
     }
   };

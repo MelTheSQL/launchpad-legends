@@ -477,7 +477,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       setIsSending(false);
     }
   };
-
+  const EXCLUDED_CHAT_IDS = new Set(['ahmedyal']);
   const activeTransLang =
     selectedLang && selectedLang !== 'en' ? selectedLang : 'es';
   const hasActiveTranslations = Object.values(chatTranslations).some(
@@ -755,10 +755,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
                 }}
               >
                 <option value="">Select a teammate...</option>
-                {teammates
-                  .filter(
-                    (emp) => emp.EmployeeID.toLowerCase() !== currentEmpId
-                  )
+               
+                  {teammates
+                  .filter((emp) => {
+                   const id = emp.EmployeeID.toLowerCase();
+                   return id !== currentEmpId && !EXCLUDED_CHAT_IDS.has(id);
+                  })
                   .map((emp) => (
                     <option key={emp.EmployeeID} value={emp.EmployeeID}>
                       {emp.Name}

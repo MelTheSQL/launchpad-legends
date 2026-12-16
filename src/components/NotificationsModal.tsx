@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   clearAllNotifications,
   deleteNotification,
+  markAnnouncementsSeen,
   markNotificationRead,
   translateTextMyMemory,
 } from '../services/chatAndNotifApi';
@@ -200,10 +201,18 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
   const handleRowClick = async (row: AppNotification) => {
     const id = Number(row.notification_id);
-    if (Number(row.is_unread) === 1 && id) {
-      setBusyId(id);
+    const isAnnouncement =
+      String(row.target_employee_id || '').trim().toUpperCase() === 'ALL' ||
+      String(row.type || '').trim().toLowerCase() === 'announcement';
+
+    if (Number(row.is_unread) === 1 && (id || isAnnouncement)) {
+      setBusyId(id || -1);
       try {
-        await markNotificationRead(id);
+        if (isAnnouncement) {
+          await markAnnouncementsSeen(currentEmpId);
+        } else if (id) {
+          await markNotificationRead(id);
+        }
         await onRefreshNotifications();
       } finally {
         setBusyId(null);

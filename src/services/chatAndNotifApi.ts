@@ -183,6 +183,16 @@ export async function fetchGroupMessages(): Promise<ChatMessage[]> {
   `);
 }
 
+export async function markAnnouncementsSeen(empId: string): Promise<void> {
+  const cleanId = esc(empId.trim().toLowerCase());
+  if (!cleanId) return;
+  await runSql(`
+    INSERT INTO user_profiles (employee_id, last_seen_announcements)
+    VALUES ('${cleanId}', NOW())
+    ON DUPLICATE KEY UPDATE last_seen_announcements = NOW();
+  `);
+}
+
 export async function fetchPrivateMessages(
   currentEmpId: string,
   otherEmpId: string

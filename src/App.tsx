@@ -142,6 +142,7 @@ function buildQuotes(displayName: string): string[] {
     '"We\'re being radio butt-dialed..."',
     '"Sweedom!"',
     '"Cluster E is virtualized! (Mel screams in the distance)"',
+    '"Konnichiwa! 🍕"',
     '"I don\'t have an ego. (Charlene)"',
     '"I don\'t do cats!"',
     '"How\'s bags on C? .....You mean the cluster you\'re in with me?"',
@@ -597,6 +598,7 @@ export function App() {
           n.reference_id,
           n.actor_employee_id,
           n.created_at,
+          n.target_employee_id,
           COALESCE(u.preferred_name, e.Name, u.full_name, n.actor_employee_id, 'System') AS actor_name,
           CASE
             WHEN n.is_read = 1 THEN 0
